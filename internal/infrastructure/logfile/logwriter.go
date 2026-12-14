@@ -89,10 +89,11 @@ func (w *LogWriter) Log(reading monitor.Reading, now time.Time) bool {
 
 // Close stops the writer, draining any buffered lines first so a clean shutdown
 // (q/Ctrl-C) does not silently lose queued log entries. It must be called only after the
-// last Log (no concurrent send on the closed channel). It returns the first write error
-// seen, or errLogDrainTimeout if the backing store stalled past closeDrainTimeout (in
-// which case it gives up rather than hang the process exit), joined with how many lines
-// Log dropped, if any.
+// last Log (no concurrent send on the closed channel). It returns the first storage
+// failure of the run, even one the writer has since recovered from (the logs still lack
+// what it failed to write), or errLogDrainTimeout if the backing store stalled past
+// closeDrainTimeout (in which case it gives up rather than hang the process exit), joined
+// with how many lines Log dropped, if any.
 func (w *LogWriter) Close() error {
 	close(w.ch)
 
@@ -100,7 +101,7 @@ func (w *LogWriter) Close() error {
 
 	select {
 	case <-w.done:
-		err = w.Err()
+		err = w.firstError()
 	case <-time.After(closeDrainTimeout):
 		// stalled store: stop waiting so shutdown isn't blocked; remaining lines are lost.
 		err = errLogDrainTimeout
@@ -121,6 +122,14 @@ func (w *LogWriter) Err() error {
 	defer w.mu.Unlock()
 
 	return w.health.current()
+}
+
+// firstError is the first storage failure of the run, recovered from or not.
+func (w *LogWriter) firstError() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.firstErr
 }
 
 func (w *LogWriter) run() {
