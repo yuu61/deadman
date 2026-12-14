@@ -184,6 +184,93 @@ func TestLogRecoversAfterWriteError(t *testing.T) {
 	}
 }
 
+// A file that cannot be opened in a directory the store still holds fails its own row
+// only: the index keeps one line per row however many rounds the row fails, rather than
+// every row listing itself again after each failure.
+func TestLogKeepsIndexWhileOneRowFails(t *testing.T) {
+	dir := t.TempDir()
+	store := newLogStore(dir)
+
+	t.Cleanup(func() { closeStore(t, store) })
+
+	targets := []*monitor.Target{
+		monitor.NewTarget("a#1", "a", "192.0.2.1"),
+		monitor.NewTarget("b#1", "b", "192.0.2.2"),
+		monitor.NewTarget("c#1", "c", "192.0.2.3"),
+	}
+
+	// A directory at c's log file prevents opening it for append.
+	err := os.Mkdir(filepath.Join(dir, logFileName("c#1")), logDirPerm)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const rounds = 5
+	for range rounds {
+		for _, target := range targets {
+			reading := target.Consume(probe.SuccessResult(1))
+
+			err = store.write(reading, testTime)
+			if (err != nil) != (reading.ID == "c#1") {
+				t.Fatalf("%s: write error = %v", reading.ID, err)
+			}
+		}
+	}
+
+	for _, id := range []string{"a#1", "b#1"} {
+		if lines := readLogLines(t, dir, logFileName(id)); len(lines) != rounds {
+			t.Errorf("%s: %d log lines, want %d", id, len(lines), rounds)
+		}
+	}
+
+	assertIndex(t, dir, logFileName("a#1")+"\ta\t192.0.2.1\n"+
+		logFileName("b#1")+"\tb\t192.0.2.2\n"+
+		logFileName("c#1")+"\tc\t192.0.2.3\n")
+}
+
+// An index that cannot be opened fails only the rows that still need an index line: a
+// new row failing must not make the rows already listed need one again.
+func TestLogUnlistedRowDoesNotStopListedRows(t *testing.T) {
+	dir := t.TempDir()
+	store := newLogStore(dir)
+
+	t.Cleanup(func() { closeStore(t, store) })
+
+	listed := monitor.NewTarget("a#1", "a", "192.0.2.1")
+	added := monitor.NewTarget("c#1", "c", "192.0.2.3")
+
+	err := store.write(listed.Consume(probe.SuccessResult(1)), testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A directory in place of the index prevents opening it for append.
+	err = os.Remove(filepath.Join(dir, indexFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Mkdir(filepath.Join(dir, indexFile), logDirPerm)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = store.write(added.Consume(probe.SuccessResult(1)), testTime)
+	if err == nil {
+		t.Fatal("listing a row in a directory succeeded, want an error")
+	}
+
+	err = store.write(listed.Consume(probe.SuccessResult(2)), testTime)
+	if err != nil {
+		t.Fatalf("listed row after another row's index failure: %v", err)
+	}
+
+	lines := readLogLines(t, dir, logFileName("a#1"))
+	if len(lines) != 2 || lines[1][3] != "2.000" {
+		t.Fatalf("listed row's log = %v", lines)
+	}
+}
+
 // Rotation must move subsequent results and their index to the configured path,
 // including when the replacement directory is created by the writer itself.
 func TestLogFollowsReplacedDirectory(t *testing.T) {
