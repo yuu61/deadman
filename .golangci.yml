@@ -172,7 +172,7 @@ linters:
         - ^github\.com/yuu61/deadman/internal/application/config\.Setting$
         - ^github\.com/yuu61/deadman/internal/infrastructure/prober\.(echoFamily|linkTransport|replyWaiter)$
         - ^golang\.org/x/sys/unix\.Sockaddr$
-        - ^github\.com/charmbracelet/bubbletea\.Model$
+        - ^charm\.land/bubbletea/v2\.Model$
     unparam:
       check-exported: true
     reassign:
@@ -282,6 +282,8 @@ linters:
               desc: domain は他の層に依存しない
             - pkg: github.com/charmbracelet
               desc: TUI ライブラリは presentation だけが使う
+            - pkg: charm.land
+              desc: TUI ライブラリは presentation だけが使う
             - pkg: github.com/muesli
               desc: TUI ライブラリは presentation だけが使う
             - pkg: github.com/prometheus-community/pro-bing
@@ -305,6 +307,8 @@ linters:
               desc: application は presentation に依存しない
             - pkg: github.com/charmbracelet
               desc: TUI ライブラリは presentation だけが使う
+            - pkg: charm.land
+              desc: TUI ライブラリは presentation だけが使う
             - pkg: github.com/muesli
               desc: TUI ライブラリは presentation だけが使う
             - pkg: github.com/prometheus-community/pro-bing
@@ -325,6 +329,8 @@ linters:
             - pkg: github.com/yuu61/deadman/internal/presentation
               desc: infrastructure は presentation に依存しない
             - pkg: github.com/charmbracelet
+              desc: TUI ライブラリは presentation だけが使う
+            - pkg: charm.land
               desc: TUI ライブラリは presentation だけが使う
             - pkg: github.com/muesli
               desc: TUI ライブラリは presentation だけが使う

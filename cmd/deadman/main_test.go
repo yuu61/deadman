@@ -4,8 +4,11 @@ import (
 	"errors"
 	"flag"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/colorprofile"
 )
 
 // -h/--help must surface flag.ErrHelp so main can exit 0 (success) rather than the
@@ -292,5 +295,49 @@ func TestParseArgsColsSet(t *testing.T) {
 		if got.Display.ColsSet != want {
 			t.Errorf("%s: ColsSet = %v, want %v", args, got.Display.ColsSet, want)
 		}
+	}
+}
+
+// Colors go off for any non-empty NO_COLOR, and for CLICOLOR=0 unless CLICOLOR_FORCE
+// asks for them, as termenv judged in v1; colorprofile alone keeps them for NO_COLOR
+// values other than true ones and ignores CLICOLOR=0.
+func TestColorOffByEnv(t *testing.T) {
+	for _, tc := range []struct {
+		env  []string
+		want colorprofile.Profile
+	}{
+		{env: []string{"NO_COLOR=1"}, want: colorprofile.ASCII},
+		{env: []string{"NO_COLOR=enabled"}, want: colorprofile.ASCII},
+		{env: []string{"NO_COLOR=0"}, want: colorprofile.ASCII},
+		{env: []string{"NO_COLOR="}, want: colorprofile.ANSI256},
+		{env: []string{"NO_COLOR=1", "CLICOLOR_FORCE=1"}, want: colorprofile.ASCII},
+		{env: []string{"CLICOLOR=0"}, want: colorprofile.ASCII},
+		{env: []string{"CLICOLOR=0", "CLICOLOR_FORCE=0"}, want: colorprofile.ASCII},
+		{env: []string{"CLICOLOR=0", "CLICOLOR_FORCE=1"}, want: colorprofile.ANSI256},
+		{env: []string{"CLICOLOR=1"}, want: colorprofile.ANSI256},
+		{env: nil, want: colorprofile.ANSI256},
+	} {
+		env := append([]string{"TERM=xterm-256color", "HOME=/home/x"}, tc.env...)
+
+		got := colorprofile.Env(teaEnviron(env))
+		if got != tc.want {
+			t.Errorf("%q: profile = %v, want %v", tc.env, got, tc.want)
+		}
+	}
+}
+
+// teaEnviron keeps the other variables and does not touch the caller's slice.
+func TestTeaEnvironKeepsOthers(t *testing.T) {
+	env := []string{"TERM=xterm-256color", "NO_COLOR=yes", "HOME=/home/x", "CLICOLOR=0"}
+
+	got := teaEnviron(env)
+
+	want := []string{"TERM=xterm-256color", "HOME=/home/x", "CLICOLOR=0", "NO_COLOR=1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("teaEnviron = %q, want %q", got, want)
+	}
+
+	if env[1] != "NO_COLOR=yes" {
+		t.Errorf("teaEnviron changed its argument: %q", env)
 	}
 }

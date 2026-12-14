@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/yuu61/deadman/internal/presentation/tui"
 )
@@ -44,12 +44,12 @@ func TestCommandSplitGuidesDoNotLimitColumnCount(t *testing.T) {
 				assertCommandColumns(t, m, tc.want)
 
 				for remaining := tc.want; remaining > 1; remaining-- {
-					m = updateDisplay(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'['}})
+					m = updateDisplay(t, m, tea.KeyPressMsg{Code: '[', Text: "["})
 					assertCommandColumns(t, m, remaining-1)
 				}
 
 				for count := 2; count <= 8; count++ {
-					m = updateDisplay(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+					m = updateDisplay(t, m, tea.KeyPressMsg{Code: ']', Text: "]"})
 					assertCommandColumns(t, m, count)
 				}
 
@@ -78,7 +78,7 @@ func updateDisplay(t *testing.T, m tui.Model, message tea.Msg) tui.Model {
 func assertCommandColumns(t *testing.T, m tui.Model, want int) {
 	t.Helper()
 
-	view := m.View()
+	view := m.View().Content
 	if got := strings.Count(view, "HOSTNAME"); got != want {
 		t.Fatalf("display has %d columns, want %d: %q", got, want, view)
 	}

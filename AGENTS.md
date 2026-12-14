@@ -53,7 +53,10 @@ docs/ にあり、ここでは繰り返さない。このファイルには、�
 
 ## 落とし穴
 
-- `tui.DetectBackground` は Bubble Tea の起動前に呼ぶ。起動後に lipgloss が端末へ問い合わせると、
-  その応答がキー入力として読まれうる。
+- 端末への問い合わせ（背景色など）は Bubble Tea のコマンド（`tea.RequestBackgroundColor` など）で出し、
+  応答はメッセージで受ける。stdin/stdout で直接問い合わせると、応答がキー入力として読まれうる。
+  `lipgloss.HasDarkBackground` と `charm.land/lipgloss/v2/compat`（import しただけで問い合わせる）は使わない。
+- 画面の色は `tui` の `look` が端末の色数と背景ごとにパレットから選ぶ。24 ビットの色をそのまま描くと
+  レンダラが近い色へ変換し、パレットのコントラストの保証が崩れる。
 - 表示幅: 結果バーのグリフは 1 セル。East Asian Ambiguous 幅の文字（`×`・`²`・`│` など）をレイアウトに使わない。
   SGR を含む文字列の幅は `lipgloss.Width` で測る。

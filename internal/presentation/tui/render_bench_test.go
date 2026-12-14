@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/muesli/termenv"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/yuu61/deadman/internal/application/monitoring"
 	"github.com/yuu61/deadman/internal/domain/monitor"
@@ -13,22 +13,20 @@ import (
 
 // Cover both long same-level runs and a separate style for every cell.
 func BenchmarkResultBar(b *testing.B) {
-	for _, profile := range []termenv.Profile{termenv.Ascii, termenv.TrueColor} {
+	for _, profile := range []colorprofile.Profile{colorprofile.ASCII, colorprofile.TrueColor} {
 		for _, logIdx := range []int{0, 1} {
 			for _, failureEvery := range []int{0, 2} {
 				name := fmt.Sprintf(
 					"%s/log=%d/alternating=%t",
-					profile.Name(),
+					profile.String(),
 					logIdx,
 					failureEvery > 0,
 				)
 				b.Run(name, func(b *testing.B) {
-					withColor(b, profile, true)
-
-					m := Model{
+					m := withColor(b, Model{
 						resW:  resultHistoryCap,
 						scale: 10, logIdx: logIdx,
-					}
+					}, profile, darkBackground)
 					snapshot := benchmarkHistory(failureEvery)
 
 					b.ReportAllocs()
@@ -44,14 +42,12 @@ func BenchmarkResultBar(b *testing.B) {
 
 // A full visible table measures whether bar changes help the complete redraw too.
 func BenchmarkView(b *testing.B) {
-	for _, profile := range []termenv.Profile{termenv.Ascii, termenv.TrueColor} {
-		b.Run(profile.Name(), func(b *testing.B) {
-			withColor(b, profile, true)
-
-			m := Model{
+	for _, profile := range []colorprofile.Profile{colorprofile.ASCII, colorprofile.TrueColor} {
+		b.Run(profile.String(), func(b *testing.B) {
+			m := withColor(b, Model{
 				width: 200, height: 40,
 				scale: 10, cols: 1,
-			}
+			}, profile, darkBackground)
 
 			plan, err := probe.Compile(probe.Spec{Addr: "192.0.2.1", Params: probe.Direct{}})
 			if err != nil {
@@ -70,7 +66,7 @@ func BenchmarkView(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				m.View()
+				m.screen()
 			}
 		})
 	}
@@ -100,7 +96,7 @@ func BenchmarkPaneView(b *testing.B) {
 				b.ReportAllocs()
 
 				for b.Loop() {
-					m.View()
+					m.screen()
 				}
 			})
 		}

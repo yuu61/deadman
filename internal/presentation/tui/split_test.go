@@ -4,8 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/yuu61/deadman/internal/application/config"
@@ -113,7 +114,7 @@ func TestSingleColumnMatchesFullWidth(t *testing.T) {
 	def := sizedModel(t, 12, testOptions{Scale: 10}, 120, 40)          // Cols unset -> 1.
 	one := sizedModel(t, 12, testOptions{Scale: 10, Cols: 1}, 120, 40) // explicit 1.
 
-	if def.View() != one.View() {
+	if def.screen() != one.screen() {
 		t.Error("Cols unset and Cols:1 must render identically")
 	}
 
@@ -185,7 +186,7 @@ func TestTwoColumnLayoutColumnMajor(t *testing.T) {
 		t.Fatalf("precondition: want 2 effective columns, got %d", vp.cols)
 	}
 
-	out := m.View()
+	out := m.screen()
 
 	// Header repeated once per visual column.
 	if n := strings.Count(out, "HOSTNAME"); n != 2 {
@@ -218,7 +219,7 @@ func TestTwoColumnArrowAbsoluteIndex(t *testing.T) {
 	// it (Transition.Probing).
 	probed := vp.perCol + 1
 	m.arrowIdx = probed
-	out := m.View()
+	out := m.screen()
 
 	if n := strings.Count(out, arrow); n != 1 {
 		t.Fatalf("sync mode should show exactly one arrow, got %d\n---\n%s", n, out)
@@ -255,7 +256,7 @@ func TestTwoColumnFitsTerminalHeight(t *testing.T) {
 // shows the reduced effective count.
 func TestColumnClampHintInKeysLine(t *testing.T) {
 	honored := sizedModel(t, 12, testOptions{Scale: 10, Cols: 2}, 200, 40)
-	if out := honored.View(); !strings.Contains(out, "2/2") {
+	if out := honored.screen(); !strings.Contains(out, "2/2") {
 		t.Errorf("honored 2-column request should show 2/2 in the keys line\n---\n%s", out)
 	}
 
@@ -264,14 +265,14 @@ func TestColumnClampHintInKeysLine(t *testing.T) {
 		t.Fatalf("precondition: 80-wide should clamp 3 to 1, got %d", got)
 	}
 
-	if out := clamped.View(); !strings.Contains(out, "1/3") {
+	if out := clamped.screen(); !strings.Contains(out, "1/3") {
 		t.Errorf("clamped request should show 1/3 in the keys line\n---\n%s", out)
 	}
 
 	// The hint must survive the renderer's width truncation (Bubble Tea clips lines,
 	// it does not wrap), so it sits ahead of the long key legend. A clamp happens on
 	// a narrow terminal, exactly where a tail-appended hint would be cut.
-	keys := lineWith(clamped.View(), "RTT Scale")
+	keys := lineWith(clamped.screen(), "RTT Scale")
 	if got := runewidth.Truncate(keys, 80, ""); !strings.Contains(got, "1/3") {
 		t.Errorf("clamp hint must survive truncation to 80 columns, got %q", got)
 	}
@@ -281,25 +282,25 @@ func TestColumnClampHintInKeysLine(t *testing.T) {
 func TestColumnKeysAdjustCount(t *testing.T) {
 	m := sizedModel(t, 12, testOptions{Scale: 10}, 240, 40) // wide enough for several columns.
 
-	m = m.handleViewKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+	m = m.handleViewKey(tea.KeyPressMsg{Code: ']', Text: "]"})
 	if m.cols != 2 {
 		t.Errorf("after ']' cols = %d, want 2", m.cols)
 	}
 
-	m = m.handleViewKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+	m = m.handleViewKey(tea.KeyPressMsg{Code: ']', Text: "]"})
 	if m.cols != 3 {
 		t.Errorf("after ']' x2 cols = %d, want 3", m.cols)
 	}
 
-	m = m.handleViewKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'['}})
+	m = m.handleViewKey(tea.KeyPressMsg{Code: '[', Text: "["})
 	if m.cols != 2 {
 		t.Errorf("after '[' cols = %d, want 2", m.cols)
 	}
 
 	// '[' floors at 1.
-	m = m.handleViewKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'['}})
+	m = m.handleViewKey(tea.KeyPressMsg{Code: '[', Text: "["})
 
-	m = m.handleViewKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'['}})
+	m = m.handleViewKey(tea.KeyPressMsg{Code: '[', Text: "["})
 	if m.cols != 1 {
 		t.Errorf("'[' should floor cols at 1, got %d", m.cols)
 	}
@@ -355,19 +356,16 @@ func TestTwoColumnSeparatorRenders(t *testing.T) {
 // padCell fits a styled string to exactly w display columns: it pads when short and
 // truncates (ANSI-aware) when long, so a cell can never push the next column over.
 func TestPadCellFitsWidth(t *testing.T) {
-	short := rttStyle(resultbar.BarBlock, 0).Render("▁▂▃") // 3 glyphs.
+	l := newLook(colorprofile.TrueColor, lightBackground)
+
+	short := l.rttStyle(resultbar.BarBlock, 0).Styled("▁▂▃") // 3 glyphs.
 	if got := lipgloss.Width(padCell(short, 8)); got != 8 {
 		t.Errorf("padCell(short, 8) width = %d, want 8", got)
 	}
 
 	// A styled string wider than the cell must be trimmed to exactly w cells.
-	long := rttStyle(
-		resultbar.BarBlock,
-		0,
-	).Render("▁▂▃▄▅▆▇█") +
-		styleFail.Render(
-			"XXXXXX",
-		) // 14 glyphs wide.
+	long := l.rttStyle(resultbar.BarBlock, 0).Styled("▁▂▃▄▅▆▇█") +
+		l.styleFail.Styled("XXXXXX") // 14 glyphs wide.
 	if got := lipgloss.Width(padCell(long, 6)); got != 6 {
 		t.Errorf("padCell(long, 6) width = %d, want 6 (must truncate)", got)
 	}
@@ -390,7 +388,7 @@ func TestTwoColumnOverWideCellTruncated(t *testing.T) {
 	// SNT/FAIL, which makes the stats cell wider than its 5-column header budget.
 	fillWideCounts(m)
 
-	assertNoLineExceedsWidth(t, m.View(), width)
+	assertNoLineExceedsWidth(t, m.screen(), width)
 }
 
 // Requesting more columns than there are rows must not open a phantom header-only
@@ -410,7 +408,7 @@ func TestColumnsCappedByRowCount(t *testing.T) {
 		t.Errorf("effectiveCols %d should be capped below the row count %d", eff, len(m.rows()))
 	}
 
-	out := m.View()
+	out := m.screen()
 
 	// One header per displayed column, and never more headers than effective columns.
 	if n := strings.Count(out, "HOSTNAME"); n != eff {
@@ -513,7 +511,7 @@ func TestTwoColumnScrolledColumnMajor(t *testing.T) {
 		t.Fatal("precondition: expected a non-zero top after G")
 	}
 
-	out := m.View()
+	out := m.screen()
 
 	// Early rows are scrolled past.
 	if strings.Contains(out, "h000 ") {

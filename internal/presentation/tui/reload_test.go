@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/application/monitoring"
@@ -100,7 +100,7 @@ func TestReloadPreparationDoesNotBlockUpdates(t *testing.T) {
 			}
 
 			m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 100, Height: 20})
-			m, _ = updateModel(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+			m, _ = updateModel(t, m, tea.KeyPressMsg{Code: 'p', Text: "p"})
 
 			m, _ = drive(t, m, success(5))
 			if m.width != 100 || m.precIdx != 1 || snapshotAt(t, m, 0).Snt != 1 {

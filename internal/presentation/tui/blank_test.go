@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/yuu61/deadman/internal/application/config"
 )
@@ -71,7 +71,7 @@ func TestViewScrollsBlankRows(t *testing.T) {
 			t.Fatalf("want a visible blank and scroll position %s: %q", position, out)
 		}
 
-		m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyEnd})
+		m, out = drive(t, m, tea.KeyPressMsg{Code: tea.KeyEnd})
 	}
 }
 

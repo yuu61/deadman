@@ -1,32 +1,49 @@
 package tui
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/domain/probe"
+	"github.com/yuu61/deadman/internal/presentation/resultbar"
 )
 
-// withColor makes lipgloss's default renderer emit color at profile p on a dark or light
-// background for the rest of the test. Tests otherwise render with no color at all
-// (stdout is not a terminal), which would hide the ramp.
-func withColor(tb testing.TB, p termenv.Profile, dark bool) {
+// withColor makes m draw at profile p on background bg, through the messages Bubble Tea
+// sends at startup: the color profile, then the terminal's answer to the background query
+// the model asks for. A model given no profile draws no style at all, which would hide
+// the ramp.
+func withColor(tb testing.TB, m Model, p colorprofile.Profile, bg background) Model {
 	tb.Helper()
 
-	prevProfile, prevDark := lipgloss.ColorProfile(), lipgloss.HasDarkBackground()
+	next, cmd := m.Update(tea.ColorProfileMsg{Profile: p})
 
-	lipgloss.SetColorProfile(p)
-	lipgloss.SetHasDarkBackground(dark)
+	m, ok := next.(Model)
+	if !ok {
+		tb.Fatalf("unexpected model %T", next)
+	}
 
-	tb.Cleanup(func() {
-		lipgloss.SetColorProfile(prevProfile)
-		lipgloss.SetHasDarkBackground(prevDark)
-	})
+	if cmd == nil {
+		return m
+	}
+
+	var answer color.Color = color.Black
+	if bg == lightBackground {
+		answer = color.White
+	}
+
+	next, _ = m.Update(tea.BackgroundColorMsg{Color: answer})
+
+	m, ok = next.(Model)
+	if !ok {
+		tb.Fatalf("unexpected model %T", next)
+	}
+
+	return m
 }
 
 // TestResultBarColorsByLevel feeds a fast, a middling and an overflowing RTT plus a
@@ -37,38 +54,50 @@ func withColor(tb testing.TB, p termenv.Profile, dark bool) {
 // red fill, which no level has. At scale 10 the RTTs 0.5 / 35 / 5000 are levels
 // 0 / 3 / 7.
 //
-// The expected escapes come from termenv itself: it quantizes a hex color on its own
-// (#03AF7A is sent as 3;175;121), and what matters here is which palette color each
-// cell asks for.
+// The expected escapes are written out by hand: each is the palette color for that
+// depth as is, which the renderer then sends unchanged.
 func TestResultBarColorsByLevel(t *testing.T) {
+	// 38;2;r;g;b is a 24-bit foreground and 38;5;n an xterm-256 one (48 for the fill);
+	// 30–37 and 90–97 are the 16 colors (40–47 for the fill).
 	cases := []struct {
 		name    string
-		profile termenv.Profile
-		dark    bool
-		colors  [3]string // levels 0, 3 and 7 (palette.Ramp(8)).
-		fail    string    // the failure glyph's color, on failBg.
-		failBg  string
+		profile colorprofile.Profile
+		bg      background
+		colors  [3]string // SGR of levels 0, 3 and 7 (palette.Ramp(8)).
+		fail    string    // SGR of the failure glyph on its fill.
 	}{
 		{
-			"truecolor_dark",
-			termenv.TrueColor,
-			true,
-			[3]string{"#00AAAA", "#D0E161", "#FF8000"},
-			"#FFFFFF",
-			"#E72300",
+			name: "truecolor_dark", profile: colorprofile.TrueColor, bg: darkBackground,
+			// #00AAAA, #D0E161 and #FF8000; #FFFFFF on #E72300.
+			colors: [3]string{"38;2;0;170;170", "38;2;208;225;97", "38;2;255;128;0"},
+			fail:   "38;2;255;255;255;48;2;231;35;0",
 		},
 		{
-			"truecolor_light",
-			termenv.TrueColor,
-			false,
-			[3]string{"#00A5A5", "#838E3A", "#BB5C00"},
-			"#FFFFFF",
-			"#E72300",
+			name: "truecolor_light", profile: colorprofile.TrueColor, bg: lightBackground,
+			// #00A5A5, #838E3A and #BB5C00; the fill is the same on either background.
+			colors: [3]string{"38;2;0;165;165", "38;2;131;142;58", "38;2;187;92;0"},
+			fail:   "38;2;255;255;255;48;2;231;35;0",
 		},
-		{"256_dark", termenv.ANSI256, true, [3]string{"37", "185", "208"}, "231", "160"},
-		{"256_light", termenv.ANSI256, false, [3]string{"66", "100", "130"}, "231", "160"},
-		{"ansi_dark", termenv.ANSI, true, [3]string{"6", "11", "3"}, "15", "1"},
-		{"ansi_light", termenv.ANSI, false, [3]string{"6", "3", "3"}, "15", "1"},
+		{
+			name: "256_dark", profile: colorprofile.ANSI256, bg: darkBackground,
+			colors: [3]string{"38;5;37", "38;5;185", "38;5;208"},
+			fail:   "38;5;231;48;5;160",
+		},
+		{
+			name: "256_light", profile: colorprofile.ANSI256, bg: lightBackground,
+			colors: [3]string{"38;5;66", "38;5;100", "38;5;130"},
+			fail:   "38;5;231;48;5;160",
+		},
+		{
+			name: "ansi_dark", profile: colorprofile.ANSI, bg: darkBackground,
+			colors: [3]string{"36", "93", "33"},
+			fail:   "97;41",
+		},
+		{
+			name: "ansi_light", profile: colorprofile.ANSI, bg: lightBackground,
+			colors: [3]string{"36", "33", "33"},
+			fail:   "97;41",
+		},
 	}
 
 	specs := []config.Line{
@@ -77,9 +106,7 @@ func TestResultBarColorsByLevel(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			withColor(t, c.profile, c.dark)
-
-			m := newModel(t, specs, testOptions{Scale: 10})
+			m := withColor(t, newModel(t, specs, testOptions{Scale: 10}), c.profile, c.bg)
 
 			_, out := drive(t, m,
 				tea.WindowSizeMsg{Width: 200, Height: 40},
@@ -87,18 +114,13 @@ func TestResultBarColorsByLevel(t *testing.T) {
 				answer{row: 0, res: probe.UnavailableResult()},
 			)
 
-			sgr := func(color string) string {
-				return "\x1b[" + c.profile.Color(color).Sequence(false) + "m"
-			}
-
-			failSGR := "\x1b[" + c.profile.Color(c.fail).Sequence(false) + ";" +
-				c.profile.Color(c.failBg).Sequence(true) + "m"
+			sgr := func(params string) string { return "\x1b[" + params + "m" }
 
 			want := []string{
 				sgr(c.colors[0]) + "▁",
 				sgr(c.colors[1]) + "▄",
 				sgr(c.colors[2]) + "█",
-				failSGR + "?X",
+				sgr(c.fail) + "?X",
 			}
 
 			row := lineWith(out, "1.2.3.4")
@@ -111,15 +133,43 @@ func TestResultBarColorsByLevel(t *testing.T) {
 	}
 }
 
-// TestDetectBackgroundWithoutColor checks the no-color path settles the background
-// without querying: under go test stdout is not a terminal (the Ascii profile), so the
-// call must return at once and leave lipgloss on the dark default.
-func TestDetectBackgroundWithoutColor(t *testing.T) {
-	withColor(t, termenv.Ascii, false)
+// TestBackgroundAskedOnlyWithColor checks the model asks the terminal for its background
+// once Bubble Tea reports a profile with color, and not without one (NO_COLOR, or not a
+// terminal), where the answer would pick nothing.
+func TestBackgroundAskedOnlyWithColor(t *testing.T) {
+	for _, c := range []struct {
+		profile colorprofile.Profile
+		ask     bool
+	}{
+		{colorprofile.NoTTY, false},
+		{colorprofile.ASCII, false},
+		{colorprofile.ANSI, true},
+		{colorprofile.ANSI256, true},
+		{colorprofile.TrueColor, true},
+	} {
+		t.Run(c.profile.String(), func(t *testing.T) {
+			_, cmd := updateModel(t, Model{}, tea.ColorProfileMsg{Profile: c.profile})
 
-	DetectBackground()
+			if asked := cmd != nil && cmd() == tea.RequestBackgroundColor(); asked != c.ask {
+				t.Errorf("asked for the background = %v, want %v", asked, c.ask)
+			}
+		})
+	}
+}
 
-	if !lipgloss.HasDarkBackground() {
-		t.Error("DetectBackground under the Ascii profile left a light background, want dark")
+// TestBackgroundDefaultsToDark checks a terminal that never answers the background query
+// gets the dark variant: the profile alone styles the screen as on a dark background.
+func TestBackgroundDefaultsToDark(t *testing.T) {
+	unanswered, _ := updateModel(t, Model{}, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	dark := withColor(t, Model{}, colorprofile.TrueColor, darkBackground)
+	light := withColor(t, Model{}, colorprofile.TrueColor, lightBackground)
+
+	draw := func(m Model) string { return m.rttStyle(resultbar.BarBlock, 0).Styled("▁") }
+	if got, want := draw(unanswered), draw(dark); got != want {
+		t.Errorf("unanswered background draws %q, want the dark variant %q", got, want)
+	}
+
+	if draw(light) == draw(dark) {
+		t.Error("a light background draws the dark variant")
 	}
 }

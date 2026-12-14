@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -33,7 +33,7 @@ func TestRejectedRowsProjectResultsAndSurviveReset(t *testing.T) {
 		t.Fatal("result projected to a rejected row")
 	}
 
-	m, _ = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m, _ = drive(t, m, tea.KeyPressMsg{Code: 'r', Text: "r"})
 	if !isRejected(m.rows()[0]) || snapshotAt(t, m, 2).Snt != 0 {
 		t.Fatal("reset lost static row or retained statistics")
 	}
