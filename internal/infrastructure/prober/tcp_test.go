@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,6 +33,8 @@ func TestTCPDialResults(t *testing.T) {
 		{"cancel", context.Canceled, probe.Unavailable},
 		// This host's missing route and a router's net unreachable share this errno.
 		{"no_route", os.NewSyscallError("connect", errTCPNetUnreach), probe.Unavailable},
+		// IPv6's administratively prohibited and a local refusal share this errno.
+		{"access_denied", os.NewSyscallError("connect", syscall.EACCES), probe.Unavailable},
 		{"socket_error", errors.New("too many open files"), probe.Unavailable},
 	} {
 		t.Run(c.name, func(t *testing.T) {

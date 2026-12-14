@@ -193,13 +193,14 @@ Go の標準ライブラリで TCP 接続を確立し、データを送らずに
 接続成功を応答ありとして RTT を記録します。次の場合は応答なし（`X`、損失）です。
 
 - 接続が時間切れになった。
-- 対象に届かないと通知された。同じセグメントの対象が ARP / NDP に応答しない場合や、ルータが host unreachable・administratively prohibited を返す場合です。direct や中継の ping と同じく損失に数えます。
-- 対象のホストがファイアウォールの host-prohibited で拒否した。OS からは上の通知と区別できないため、黙って捨てられた（時間切れの）場合と同じく `X` になります。
+- 対象に届かないと通知された。同じセグメントの対象が ARP / NDP に応答しない場合や、ルータが host unreachable（IPv6 では address unreachable）を返す場合です。direct や中継の ping と同じく損失に数えます。
+- IPv4 で、ファイアウォールが host-prohibited や admin-prohibited で拒否した。OS からは上の通知と区別できないため、黙って捨てられた（時間切れの）場合と同じく `X` になります。
 
 次の場合は死活不明（`?`）で、統計に加えません。
 
 - 接続を拒否された。標準の TCP 接続 API では、TCP の RST と ICMP port-unreachable・ローカルの拒否を区別できないため、RST の場合も `?` です。
 - 経路が無い。監視元に経路が無い場合と、ルータが net unreachable を返す場合は区別できないため、どちらも `?` です。
+- IPv6 で administratively prohibited を返された。OS はこれを権限の誤りとして返し、監視元での拒否と区別できないため `?` です。
 - 名前解決やローカルのソケットが失敗した。
 
 SYN だけを送る旧実装と異なり、接続ログや TIME_WAIT が発生することがあります。

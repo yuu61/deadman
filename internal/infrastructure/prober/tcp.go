@@ -73,11 +73,12 @@ func tcpDialResult(err error, rtt float64) probe.Result {
 
 // tcpUnanswered reports a connection the target left unanswered, which counts as loss as
 // it does for the other methods: a timeout, or the network's notice that the host cannot
-// be reached (a neighbor that never answered ARP/NDP, a router's host unreachable or
-// administratively prohibited). A live host rejecting with icmp-host-prohibited is the
-// same errno, and counts as loss like one that drops the SYN. ENETUNREACH is not here:
-// this host's own missing route returns it too, so a router's net unreachable cannot be
-// told from a local failure.
+// be reached (a neighbor that never answered ARP/NDP, a router's host or address
+// unreachable, IPv4's administratively prohibited). A live host rejecting with
+// icmp-host-prohibited is the same errno, and counts as loss like one that drops the SYN.
+// Not here: ENETUNREACH, which this host's own missing route returns too, so a router's
+// net unreachable cannot be told from a local failure; and EACCES, which Linux returns
+// for IPv6's administratively prohibited as for a local refusal.
 func tcpUnanswered(err error) bool {
 	var netErr net.Error
 
