@@ -20,7 +20,7 @@ func TestLongResultBarOutput(t *testing.T) {
 		t.Run(profile.Name(), func(t *testing.T) {
 			withColor(t, profile, true)
 
-			m := Model{layout: layout{resW: resultHistoryCap}, viewPrefs: viewPrefs{scale: 10}}
+			m := Model{resW: resultHistoryCap, scale: 10}
 
 			var snapshot monitor.Snapshot
 
@@ -80,7 +80,7 @@ func assertResultBarTransitions(
 ) {
 	t.Helper()
 
-	m := Model{layout: layout{resW: 8}, viewPrefs: viewPrefs{scale: 10, bar: bar, logIdx: logIdx}}
+	m := Model{resW: 8, scale: 10, bar: bar, logIdx: logIdx}
 
 	var snapshot monitor.Snapshot
 

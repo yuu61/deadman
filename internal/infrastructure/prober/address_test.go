@@ -119,10 +119,8 @@ func serveProbeDNS(
 
 func probeDNSAnswer(request dnsmessage.Message, addresses []netip.Addr) dnsmessage.Message {
 	response := dnsmessage.Message{
-		Header: dnsmessage.Header{
-			ID: request.ID, Response: true, Authoritative: true,
-			RecursionDesired: request.RecursionDesired, RecursionAvailable: true,
-		},
+		ID: request.ID, Response: true, Authoritative: true,
+		RecursionDesired: request.RecursionDesired, RecursionAvailable: true,
 		Questions: request.Questions,
 	}
 

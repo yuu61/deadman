@@ -409,13 +409,13 @@ func TestNexthopReplyWaitIsTimedFromTheSend(t *testing.T) {
 	var resolved time.Time
 
 	sent := time.Now().Add(time.Hour) // distinct from any instant the pinger could take itself.
-	link := sentAtLink{at: sent, fakeLink: fakeLink{resolve: func() (net.HardwareAddr, error) {
+	link := sentAtLink{at: sent, resolve: func() (net.HardwareAddr, error) {
 		<-time.After(lookup)
 
 		resolved = time.Now()
 
 		return net.HardwareAddr{0, 1, 2, 3, 4, 5}, nil
-	}}}
+	}}
 	waiter := &recordingWaiter{}
 
 	p := loopbackPinger(t, link)

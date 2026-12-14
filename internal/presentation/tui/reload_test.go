@@ -367,9 +367,7 @@ func TestFailedReloadRecomputesTheLayout(t *testing.T) {
 	}
 
 	m = m.showReload(monitoring.ReloadOutcome{
-		Loaded: monitoring.Loaded{
-			Warnings: []monitoring.Diagnostic{monitoring.ReloadFailed{Reason: "gone"}},
-		},
+		Warnings: []monitoring.Diagnostic{monitoring.ReloadFailed{Reason: "gone"}},
 	})
 
 	want := m.recalcWidths().clampScroll()
