@@ -366,7 +366,10 @@ func runWithOptions(parent context.Context, m tui.Model, options ...tea.ProgramO
 	defer m.Close()
 
 	ctx, cancel := context.WithCancel(parent)
-	options = append([]tea.ProgramOption{tea.WithContext(ctx)}, options...)
+	options = append([]tea.ProgramOption{
+		tea.WithContext(ctx),
+		tea.WithEnvironment(teaEnviron(os.Environ())),
+	}, options...)
 	p := tea.NewProgram(m, options...)
 	done := tui.WatchTerminal(ctx, p)
 
@@ -381,6 +384,23 @@ func runWithOptions(parent context.Context, m tui.Model, options ...tea.ProgramO
 	}
 
 	return errors.Join(err, terminalErr)
+}
+
+// teaEnviron returns a copy of env for Bubble Tea's color detection, with a non-empty
+// NO_COLOR spelled "1". no-color.org turns colors off whatever the value, but colorprofile
+// reads it with strconv.ParseBool, so "yes" or "0" would leave them on.
+func teaEnviron(env []string) []string {
+	out := make([]string, 0, len(env))
+
+	for _, kv := range env {
+		if value, ok := strings.CutPrefix(kv, "NO_COLOR="); ok && value != "" {
+			kv = "NO_COLOR=1"
+		}
+
+		out = append(out, kv)
+	}
+
+	return out
 }
 
 // execute runs the command and returns its exit status after all cleanup.

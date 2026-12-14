@@ -4,8 +4,11 @@ import (
 	"errors"
 	"flag"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/colorprofile"
 )
 
 // -h/--help must surface flag.ErrHelp so main can exit 0 (success) rather than the
@@ -292,5 +295,42 @@ func TestParseArgsColsSet(t *testing.T) {
 		if got.Display.ColsSet != want {
 			t.Errorf("%s: ColsSet = %v, want %v", args, got.Display.ColsSet, want)
 		}
+	}
+}
+
+// Any non-empty NO_COLOR turns colors off, as no-color.org asks, though colorprofile
+// reads it with strconv.ParseBool; an empty one leaves them on.
+func TestNoColorAnyValue(t *testing.T) {
+	for _, tc := range []struct {
+		noColor string
+		want    colorprofile.Profile
+	}{
+		{noColor: "1", want: colorprofile.ASCII},
+		{noColor: "enabled", want: colorprofile.ASCII},
+		{noColor: "0", want: colorprofile.ASCII},
+		{noColor: "", want: colorprofile.ANSI256},
+	} {
+		env := []string{"TERM=xterm-256color", "NO_COLOR=" + tc.noColor, "HOME=/home/x"}
+
+		got := colorprofile.Env(teaEnviron(env))
+		if got != tc.want {
+			t.Errorf("NO_COLOR=%q: profile = %v, want %v", tc.noColor, got, tc.want)
+		}
+	}
+}
+
+// teaEnviron changes NO_COLOR alone and does not touch the caller's slice.
+func TestTeaEnvironKeepsOthers(t *testing.T) {
+	env := []string{"TERM=xterm-256color", "NO_COLOR=yes", "HOME=/home/x"}
+
+	got := teaEnviron(env)
+
+	want := []string{"TERM=xterm-256color", "NO_COLOR=1", "HOME=/home/x"}
+	if !slices.Equal(got, want) {
+		t.Errorf("teaEnviron = %q, want %q", got, want)
+	}
+
+	if env[1] != "NO_COLOR=yes" {
+		t.Errorf("teaEnviron changed its argument: %q", env)
 	}
 }
