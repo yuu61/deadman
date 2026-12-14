@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -30,27 +31,160 @@ import (
 // describe); a plain `go install`/`go build` leaves it at "dev".
 var version = "dev"
 
-// glyphFlag registers -g/--glyph on fs and returns where the parsed value lands. The
-// value is validated as it is parsed, so a typo is a usage error rather than a silent
-// fallback; "" (unset) lets the config directive or auto decide.
-func glyphFlag(fs *flag.FlagSet) *string {
-	var glyph string
+// usageLine is the command's synopsis, shown by -h and before a usage error.
+const usageLine = "usage: deadman [options] configfile"
 
-	// The backquoted word names the value in -h ("-g set").
-	usage := "RESULT bar glyph `set`: " + tui.GlyphChoices() + " (default " + tui.GlyphAuto + ")"
-	set := func(s string) error {
-		err := tui.CheckGlyph(s)
-		if err == nil {
-			glyph = s
-		}
+// flagValues are where the options land as they are parsed.
+type flagValues struct {
+	scale  float64
+	async  bool
+	blink  bool
+	logDir string
+	cols   int
+	glyph  string
+	check  bool
+	format bool
+	write  bool
+}
 
-		return err
+// cliOption is one option: its long name and, if it has one, its short name, both naming
+// the same flag. define registers it under name with usage. A backquoted word in usage
+// names the option's value in -h, as flag.UnquoteUsage reads it.
+type cliOption struct {
+	short, long string
+	usage       string
+	define      func(fs *flag.FlagSet, name, usage string)
+}
+
+// typedOption is an option whose value lands in *p by one of the flag set's typed Var
+// methods, such as (*flag.FlagSet).BoolVar, with the zero value as its default.
+func typedOption[T any](
+	short, long, usage string,
+	define func(fs *flag.FlagSet, p *T, name string, value T, usage string),
+	p *T,
+) cliOption {
+	var zero T
+
+	return cliOption{
+		short: short, long: long, usage: usage,
+		define: func(fs *flag.FlagSet, name, usage string) { define(fs, p, name, zero, usage) },
+	}
+}
+
+// cliOptions are the command's options, landing in values, in the order -h lists them.
+// Both the flag set and -h are made from them, so the two cannot disagree.
+func cliOptions(values *flagValues) []cliOption {
+	scaleUsage := fmt.Sprintf(
+		"scale of ping RTT bar gap: `N` ms (default %g, decimals allowed)",
+		resultbar.DefaultScale,
+	)
+	glyphUsage := "RESULT bar glyph set `MODE`: " + tui.GlyphChoices() +
+		" (default " + tui.GlyphAuto + ")"
+
+	return []cliOption{
+		typedOption("s", "scale", scaleUsage, (*flag.FlagSet).Float64Var, &values.scale),
+		typedOption(
+			"a", "async-mode", "send ping asynchronously",
+			(*flag.FlagSet).BoolVar, &values.async,
+		),
+		typedOption(
+			"b", "blink-arrow", "blink arrow in async mode",
+			(*flag.FlagSet).BoolVar, &values.blink,
+		),
+		typedOption(
+			"l", "logging", "write log files under directory `DIR`",
+			(*flag.FlagSet).StringVar, &values.logDir,
+		),
+		typedOption(
+			"c", "split", "split the host list into `N` side-by-side columns (default 1)",
+			(*flag.FlagSet).IntVar, &values.cols,
+		),
+		{
+			short:  "g",
+			long:   "glyph",
+			usage:  glyphUsage,
+			define: func(fs *flag.FlagSet, name, usage string) { fs.Func(name, usage, values.setGlyph) },
+		},
+		typedOption(
+			"", "check", "check configuration without starting monitoring",
+			(*flag.FlagSet).BoolVar, &values.check,
+		),
+		typedOption(
+			"", "format", "check and format configuration to standard output",
+			(*flag.FlagSet).BoolVar, &values.format,
+		),
+		typedOption(
+			"w", "write", "write formatted configuration to file (requires --format)",
+			(*flag.FlagSet).BoolVar, &values.write,
+		),
+	}
+}
+
+// setGlyph takes -g/--glyph, checked as it is parsed, so a typo is a usage error rather
+// than a silent fallback; unset ("") lets the config directive or auto decide.
+func (v *flagValues) setGlyph(s string) error {
+	err := tui.CheckGlyph(s)
+	if err == nil {
+		v.glyph = s
 	}
 
-	fs.Func("g", usage, set)
-	fs.Func("glyph", usage, set)
+	return err
+}
 
-	return &glyph
+// newFlagSet registers options on a flag set, each short name as another name for its
+// long one's value. The set prints nothing itself: execute reports a usage error and -h
+// once, in its own form.
+func newFlagSet(options []cliOption) *flag.FlagSet {
+	fs := flag.NewFlagSet("deadman", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+
+	for _, o := range options {
+		o.define(fs, o.long, o.usage)
+
+		if o.short != "" {
+			fs.Var(fs.Lookup(o.long).Value, o.short, o.usage)
+		}
+	}
+
+	return fs
+}
+
+// helpText is what -h prints: the synopsis, then each option under both its names with
+// its value's name, as "-s, --scale N", and its usage.
+func helpText() string {
+	options := cliOptions(new(flagValues))
+	fs := newFlagSet(options)
+
+	names := make([]string, len(options))
+	usages := make([]string, len(options))
+	width := 0
+
+	for i, o := range options {
+		arg, usage := flag.UnquoteUsage(fs.Lookup(o.long))
+
+		// A long-only option lines up under the long names, as GNU --help does.
+		names[i] = "    --" + o.long
+		if o.short != "" {
+			names[i] = "-" + o.short + ", --" + o.long
+		}
+
+		if arg != "" {
+			names[i] += " " + arg
+		}
+
+		usages[i] = usage
+		width = max(width, len(names[i]))
+	}
+
+	var b strings.Builder
+
+	b.WriteString(usageLine + "\n\noptions:\n")
+
+	for i := range options {
+		fmt.Fprintf(&b, "  %-*s  %s\n", width, names[i], usages[i])
+	}
+
+	return b.String()
 }
 
 // cliArgs is the parsed command line: what to monitor and log (for the composition
@@ -70,26 +204,9 @@ type cliArgs struct {
 // Go's flag package stops at the first non-flag argument, so parseIntermixed passes it
 // each option and its value while collecting positionals and honoring the -- terminator.
 func parseArgs(args []string) (cliArgs, error) {
-	fs := flag.NewFlagSet("deadman", flag.ContinueOnError)
-	scaleUsage := fmt.Sprintf(
-		"scale of ping RTT bar gap (ms, default %g, decimals allowed)",
-		resultbar.DefaultScale,
-	)
-	scale := fs.Float64("s", 0, scaleUsage)
-	fs.Float64Var(scale, "scale", 0, scaleUsage)
-	async := fs.Bool("a", false, "send ping asynchronously")
-	fs.BoolVar(async, "async-mode", false, "send ping asynchronously")
-	blink := fs.Bool("b", false, "blink arrow in async mode")
-	fs.BoolVar(blink, "blink-arrow", false, "blink arrow in async mode")
-	logdir := fs.String("l", "", "directory for log files")
-	fs.StringVar(logdir, "logging", "", "directory for log files")
-	cols := fs.Int("c", 0, "split the host list into N side-by-side columns (default 1)")
-	fs.IntVar(cols, "split", 0, "split the host list into N side-by-side columns (default 1)")
-	glyph := glyphFlag(fs)
-	check := fs.Bool("check", false, "check configuration without starting monitoring")
-	format := fs.Bool("format", false, "check and format configuration to standard output")
-	write := fs.Bool("w", false, "write formatted configuration to file (requires --format)")
-	fs.BoolVar(write, "write", false, "write formatted configuration to file (requires --format)")
+	var values flagValues
+
+	fs := newFlagSet(cliOptions(&values))
 
 	positional, err := parseIntermixed(fs, args)
 	if err != nil {
@@ -109,27 +226,27 @@ func parseArgs(args []string) (cliArgs, error) {
 		)
 	}
 
-	if *check && *format {
+	if values.check && values.format {
 		return cliArgs{}, errors.New("--check and --format cannot be combined")
 	}
 
-	if *write && !*format {
+	if values.write && !values.format {
 		return cliArgs{}, errors.New("--write requires --format")
 	}
 
 	return cliArgs{
 		ConfigPath: positional[0],
-		LogDir:     *logdir,
-		Async:      *async,
-		Blink:      *blink,
-		Check:      *check,
-		Format:     *format,
-		Write:      *write,
+		LogDir:     values.logDir,
+		Async:      values.async,
+		Blink:      values.blink,
+		Check:      values.check,
+		Format:     values.format,
+		Write:      values.write,
 		Display: tui.Flags{
-			Scale:    *scale,
+			Scale:    values.scale,
 			ScaleSet: flagGiven(fs, "s", "scale"),
-			Glyph:    *glyph,
-			Cols:     *cols,
+			Glyph:    values.glyph,
+			Cols:     values.cols,
 			ColsSet:  flagGiven(fs, "c", "split"),
 		},
 	}, nil
@@ -275,14 +392,21 @@ func execute(
 	runUI func(tui.Model) error,
 ) int {
 	args, err := parseArgs(argv)
-	if err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			// -h/--help: the flag package already printed usage; exit success like
-			// flag.ExitOnError would, rather than reporting "flag: help requested".
-			return 0
+	if errors.Is(err, flag.ErrHelp) {
+		// -h/--help asked for the text, so it is the output, and success: on standard
+		// output, as the GNU Coding Standards ask of --help.
+		_, err = os.Stdout.WriteString(helpText())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+
+			return 1
 		}
 
-		fmt.Fprintln(os.Stderr, "usage: deadman [options] configfile")
+		return 0
+	}
+
+	if err != nil {
+		fmt.Fprintln(os.Stderr, usageLine)
 		fmt.Fprintln(os.Stderr, err)
 
 		return 2

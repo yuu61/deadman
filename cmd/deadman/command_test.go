@@ -23,23 +23,39 @@ import (
 )
 
 // Run the real main in a child: parseArgs returning ErrHelp alone does not prove
-// that the executable exits successfully, or that usage and startup errors differ.
+// that the executable exits successfully, or that usage and startup errors differ. A
+// usage error is reported once, as the synopsis and the error; a requested -h is the
+// output, on standard output.
 func TestCLIExitStatus(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	missing := filepath.Join(t.TempDir(), "missing.conf")
+
 	for _, c := range []struct {
-		name string
-		args []string
-		code int
-		text string
+		name   string
+		args   []string
+		code   int
+		stdout string // a prefix of standard output, empty if none.
+		stderr string // in standard error, empty if none; with a usage error, all of it.
 	}{
-		{"help", []string{"--help"}, 0, "Usage of deadman"},
-		{"missing_argument", nil, 2, "configfile is required"},
-		{"unknown_flag", []string{"--unknown"}, 2, "flag provided but not defined"},
-		{"missing_config", []string{filepath.Join(t.TempDir(), "missing.conf")}, 1, "missing.conf"},
+		{"help", []string{"--help"}, 0, usageLine + "\n\noptions:\n", ""},
+		{"missing_argument", nil, 2, "", usageLine + "\nconfigfile is required\n"},
+		{
+			"unknown_flag",
+			[]string{"--unknown"},
+			2, "",
+			usageLine + "\nflag provided but not defined: -unknown\n",
+		},
+		{
+			"invalid_value",
+			[]string{"-s", "abc", "x.conf"},
+			2, "",
+			usageLine + "\ninvalid value \"abc\" for flag -s: parse error\n",
+		},
+		{"missing_config", []string{missing}, 1, "", missing},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -48,11 +64,14 @@ func TestCLIExitStatus(t *testing.T) {
 			args := append([]string{"-test.run=^TestCLIProcess$", "--"}, c.args...)
 			cmd := exec.CommandContext(ctx, executable, args...)
 
+			var stdout, stderr strings.Builder
+
 			cmd.Env = append(os.Environ(), "DEADMAN_TEST_MAIN=1")
-			output, err := cmd.CombinedOutput()
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
 			code := 0
 
+			err := cmd.Run()
 			if err != nil {
 				var exitErr *exec.ExitError
 				if !errors.As(err, &exitErr) {
@@ -62,13 +81,15 @@ func TestCLIExitStatus(t *testing.T) {
 				code = exitErr.ExitCode()
 			}
 
-			if code != c.code || !strings.Contains(string(output), c.text) {
+			usageError := c.code == 2
+			if code != c.code || !strings.HasPrefix(stdout.String(), c.stdout) ||
+				(c.stdout == "") != (stdout.Len() == 0) ||
+				!strings.Contains(stderr.String(), c.stderr) ||
+				(c.stderr == "") != (stderr.Len() == 0) ||
+				(usageError && stderr.String() != c.stderr) {
 				t.Fatalf(
-					"CLI exit=%d, output=%q; want exit=%d and %q",
-					code,
-					output,
-					c.code,
-					c.text,
+					"CLI exit=%d, stdout=%q, stderr=%q; want exit=%d, stdout %q, stderr %q",
+					code, stdout.String(), stderr.String(), c.code, c.stdout, c.stderr,
 				)
 			}
 		})

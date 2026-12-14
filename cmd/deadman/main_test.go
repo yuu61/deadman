@@ -11,28 +11,44 @@ import (
 // -h/--help must surface flag.ErrHelp so main can exit 0 (success) rather than the
 // generic exit-2 error path.
 func TestParseArgsHelp(t *testing.T) {
-	// flag writes its usage to os.Stderr on -h/--help; redirect it to a pipe so the
-	// test output stays quiet (only the returned error matters here).
-	orig := os.Stderr
+	for _, arg := range []string{"-h", "--help"} {
+		_, err := parseArgs([]string{arg})
+		if !errors.Is(err, flag.ErrHelp) {
+			t.Errorf("parseArgs(%q) error = %v, want flag.ErrHelp", arg, err)
+		}
+	}
+}
 
-	r, w, err := os.Pipe()
+// -h lists every option once, under both its names and its value's name, from the same
+// table the flag set is made from.
+func TestHelpListsEachOptionOnce(t *testing.T) {
+	help := helpText()
+
+	for _, want := range []string{
+		"-s, --scale N ", "-a, --async-mode ", "-b, --blink-arrow ", "-l, --logging DIR ",
+		"-c, --split N ", "-g, --glyph MODE ", "    --check ", "    --format ", "-w, --write ",
+	} {
+		if n := strings.Count(help, want); n != 1 {
+			t.Errorf("help lists %q %d times, want once:\n%s", want, n, help)
+		}
+	}
+
+	if !strings.HasPrefix(help, usageLine+"\n") {
+		t.Errorf("help does not start with the synopsis:\n%s", help)
+	}
+}
+
+// The long forms keep working with a single dash, as Go's flag package reads them.
+func TestParseArgsSingleDashLongForms(t *testing.T) {
+	args, err := parseArgs(
+		strings.Fields("-scale 5 -split 2 -async-mode -logging logs deadman.conf"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	os.Stderr = w
-
-	defer func() {
-		os.Stderr = orig
-		_ = w.Close()
-		_ = r.Close()
-	}()
-
-	for _, arg := range []string{"-h", "--help"} {
-		_, perr := parseArgs([]string{arg})
-		if !errors.Is(perr, flag.ErrHelp) {
-			t.Errorf("parseArgs(%q) error = %v, want flag.ErrHelp", arg, perr)
-		}
+	if args.Display.Scale != 5 || args.Display.Cols != 2 || !args.Async || args.LogDir != "logs" {
+		t.Errorf("parseArgs = %+v, want scale 5, split 2, async and logs", args)
 	}
 }
 
