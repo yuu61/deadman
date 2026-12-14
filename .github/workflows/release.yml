@@ -30,7 +30,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           # git describe --tags のタグ解決と SOURCE_DATE_EPOCH (git log %ct) の双方に
           # 全履歴・タグが必要。浅いチェックアウトだとバージョンがハッシュへフォール
@@ -39,7 +39,7 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', github.event.inputs.tag) || github.ref }}
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           # バージョンの単一情報源は go.mod。check-latest で go.mod が指すバージョンを
           # 確実に取得する (ランナー同梱の Go に依存しない)。新しい Go の取り込みは go.mod の更新で行う。
