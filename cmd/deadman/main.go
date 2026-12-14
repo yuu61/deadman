@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -25,10 +26,36 @@ import (
 	"github.com/yuu61/deadman/internal/presentation/tui"
 )
 
-// version is the build version shown in the TUI title bar. It is overridden at build
-// time via -ldflags "-X main.version=..." (see the Makefile, which derives it from git
-// describe); a plain `go install`/`go build` leaves it at "dev".
+// version is the build version the linker set: -ldflags "-X main.version=..." (see the
+// Makefile, which derives it from git describe, and the release workflow, which passes
+// the tag). A plain `go install`/`go build` leaves it at "dev", and buildVersion falls
+// back to what the go command recorded.
 var version = "dev"
+
+// buildVersion is the version the TUI title bar shows: the one the linker set, or else
+// the main module's version as the go command recorded it (readBuildInfo is
+// debug.ReadBuildInfo), or else "dev". `go install …@v0.11.0` records the tag; a build
+// of a commit between tags records a pseudo-version, with +dirty for local changes. It is
+// shown as recorded, as `go version -m` prints it, so a report names the exact build.
+// `go run`, -buildvcs=false and a build outside version control record "(devel)" or
+// nothing, which stay "dev".
+func buildVersion(linked string, readBuildInfo func() (*debug.BuildInfo, bool)) string {
+	if linked != "dev" {
+		return linked
+	}
+
+	info, ok := readBuildInfo()
+	if !ok {
+		return linked
+	}
+
+	switch module := info.Main.Version; module {
+	case "", "(devel)":
+		return linked
+	default:
+		return module
+	}
+}
 
 // glyphFlag registers -g/--glyph on fs and returns where the parsed value lands. The
 // value is validated as it is parsed, so a typo is a usage error rather than a silent
@@ -319,7 +346,7 @@ func runMonitoring(
 	m := tui.New(session, loaded, tui.Options{
 		Hostname:    host.Name,
 		HostAddress: host.Address,
-		Version:     version,
+		Version:     buildVersion(version, debug.ReadBuildInfo),
 		Blink:       args.Blink,
 		Display:     args.Display,
 		// Bubble Tea draws on stdout, so that is the terminal whose font auto inspects.
