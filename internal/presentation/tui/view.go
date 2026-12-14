@@ -158,8 +158,8 @@ func (m Model) centerTitle() string {
 	return strings.Repeat(" ", pad) + styleBold.Render(titleProgName)
 }
 
-// versionLabel renders the title-bar version tag from the injected build version,
-// falling back to defaultVersion when none was set (a go install/run build).
+// versionLabel renders the title-bar version tag from the build version, falling back to
+// defaultVersion when none was given.
 func versionLabel(v string) string {
 	if v == "" {
 		v = defaultVersion
