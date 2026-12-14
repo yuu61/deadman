@@ -1,0 +1,68 @@
+name: check
+
+# コミット前の検査 (make check) と、開発機では回らない OS のテストを、main への push と PR で回す。
+# タグの release.yml とは別のファイルなので、pull_request で動かしてよい。
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+# 同じ PR やブランチに続けて push したら、古い実行は止めて最新だけを検査する。
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # go.mod・整形・lint・vet・test。lint と vet は Makefile の CROSS_PLATFORMS (他の OS と 32bit) でも回る。
+    name: make check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          # Go の版の情報源は go.mod (release.yml と同じ)。
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Install tools
+        # golangci-lint の版は Makefile の GOLANGCI_VERSION にそろえる。
+        run: make tools
+
+      - name: Run make check
+        run: make check
+
+  test:
+    # Windows と darwin でだけ走るテスト (Job Object の後始末、BSD の ICMP など) と、
+    # 共通のテストの OS 別の分岐を回す。lint と vet は check の CROSS_PLATFORMS が受け持つ。
+    name: make test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        # Makefile のレシピは sh で書いてある。Windows でも Git Bash で同じレシピを回す。
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Run make test
+        run: make test
