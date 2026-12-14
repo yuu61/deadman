@@ -36,9 +36,13 @@ func TestCLIExitStatus(t *testing.T) {
 		code int
 		text string
 	}{
-		{"help", []string{"--help"}, 0, "Usage of deadman"},
+		{"help", []string{"--help"}, 0, "usage: deadman [options] configfile"},
+		{"short_help", []string{"deadman.conf", "-h"}, 0, "usage: deadman [options] configfile"},
 		{"missing_argument", nil, 2, "configfile is required"},
 		{"unknown_flag", []string{"--unknown"}, 2, "flag provided but not defined"},
+		{"invalid_scale", []string{"-s", "abc"}, 2, "invalid value"},
+		{"invalid_glyph", []string{"-g", "bogus"}, 2, "invalid value"},
+		{"missing_option_value", []string{"--logging"}, 2, "flag needs an argument"},
 		{"missing_config", []string{filepath.Join(t.TempDir(), "missing.conf")}, 1, "missing.conf"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,7 +66,7 @@ func TestCLIExitStatus(t *testing.T) {
 				code = exitErr.ExitCode()
 			}
 
-			if code != c.code || !strings.Contains(string(output), c.text) {
+			if code != c.code || strings.Count(string(output), c.text) != 1 {
 				t.Fatalf(
 					"CLI exit=%d, output=%q; want exit=%d and %q",
 					code,
@@ -71,7 +75,36 @@ func TestCLIExitStatus(t *testing.T) {
 					c.text,
 				)
 			}
+
+			lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+			if c.code == 2 &&
+				(len(lines) != 2 || lines[0] != "usage: deadman [options] configfile") {
+				t.Fatalf("want only usage and one error, got %q", output)
+			}
+
+			if c.code == 0 {
+				assertCLIHelp(t, lines)
+			}
 		})
+	}
+}
+
+func assertCLIHelp(t *testing.T, lines []string) {
+	t.Helper()
+
+	wantOptions := []string{
+		"-s, --scale N", "-c, --split N", "-g, --glyph MODE",
+		"-a, --async-mode", "-b, --blink-arrow", "-l, --logging DIR",
+		"--check", "--format", "-w, --write",
+	}
+	if len(lines) != len(wantOptions)+1 {
+		t.Fatalf("want one usage line and one line per option, got %q", lines)
+	}
+
+	for i, option := range wantOptions {
+		if !strings.HasPrefix(lines[i+1], "  "+option+"\t") {
+			t.Errorf("want help for %q, got %q", option, lines[i+1])
+		}
 	}
 }
 
