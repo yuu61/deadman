@@ -298,34 +298,41 @@ func TestParseArgsColsSet(t *testing.T) {
 	}
 }
 
-// Any non-empty NO_COLOR turns colors off, as no-color.org asks, though colorprofile
-// reads it with strconv.ParseBool; an empty one leaves them on.
-func TestNoColorAnyValue(t *testing.T) {
+// Colors go off for any non-empty NO_COLOR, and for CLICOLOR=0 unless CLICOLOR_FORCE
+// asks for them, as termenv judged in v1; colorprofile alone keeps them for NO_COLOR
+// values other than true ones and ignores CLICOLOR=0.
+func TestColorOffByEnv(t *testing.T) {
 	for _, tc := range []struct {
-		noColor string
-		want    colorprofile.Profile
+		env  []string
+		want colorprofile.Profile
 	}{
-		{noColor: "1", want: colorprofile.ASCII},
-		{noColor: "enabled", want: colorprofile.ASCII},
-		{noColor: "0", want: colorprofile.ASCII},
-		{noColor: "", want: colorprofile.ANSI256},
+		{env: []string{"NO_COLOR=1"}, want: colorprofile.ASCII},
+		{env: []string{"NO_COLOR=enabled"}, want: colorprofile.ASCII},
+		{env: []string{"NO_COLOR=0"}, want: colorprofile.ASCII},
+		{env: []string{"NO_COLOR="}, want: colorprofile.ANSI256},
+		{env: []string{"NO_COLOR=1", "CLICOLOR_FORCE=1"}, want: colorprofile.ASCII},
+		{env: []string{"CLICOLOR=0"}, want: colorprofile.ASCII},
+		{env: []string{"CLICOLOR=0", "CLICOLOR_FORCE=0"}, want: colorprofile.ASCII},
+		{env: []string{"CLICOLOR=0", "CLICOLOR_FORCE=1"}, want: colorprofile.ANSI256},
+		{env: []string{"CLICOLOR=1"}, want: colorprofile.ANSI256},
+		{env: nil, want: colorprofile.ANSI256},
 	} {
-		env := []string{"TERM=xterm-256color", "NO_COLOR=" + tc.noColor, "HOME=/home/x"}
+		env := append([]string{"TERM=xterm-256color", "HOME=/home/x"}, tc.env...)
 
 		got := colorprofile.Env(teaEnviron(env))
 		if got != tc.want {
-			t.Errorf("NO_COLOR=%q: profile = %v, want %v", tc.noColor, got, tc.want)
+			t.Errorf("%q: profile = %v, want %v", tc.env, got, tc.want)
 		}
 	}
 }
 
-// teaEnviron changes NO_COLOR alone and does not touch the caller's slice.
+// teaEnviron keeps the other variables and does not touch the caller's slice.
 func TestTeaEnvironKeepsOthers(t *testing.T) {
-	env := []string{"TERM=xterm-256color", "NO_COLOR=yes", "HOME=/home/x"}
+	env := []string{"TERM=xterm-256color", "NO_COLOR=yes", "HOME=/home/x", "CLICOLOR=0"}
 
 	got := teaEnviron(env)
 
-	want := []string{"TERM=xterm-256color", "NO_COLOR=1", "HOME=/home/x"}
+	want := []string{"TERM=xterm-256color", "HOME=/home/x", "CLICOLOR=0", "NO_COLOR=1"}
 	if !slices.Equal(got, want) {
 		t.Errorf("teaEnviron = %q, want %q", got, want)
 	}

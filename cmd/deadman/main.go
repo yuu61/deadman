@@ -386,21 +386,40 @@ func runWithOptions(parent context.Context, m tui.Model, options ...tea.ProgramO
 	return errors.Join(err, terminalErr)
 }
 
-// teaEnviron returns a copy of env for Bubble Tea's color detection, with a non-empty
-// NO_COLOR spelled "1". no-color.org turns colors off whatever the value, but colorprofile
-// reads it with strconv.ParseBool, so "yes" or "0" would leave them on.
+// teaEnviron returns a copy of env for Bubble Tea's color detection, with the choice to
+// draw without colors spelled as NO_COLOR=1. Colors go off for any non-empty NO_COLOR
+// (no-color.org), and for CLICOLOR=0 unless CLICOLOR_FORCE is set to other than 0
+// (bixense.com/clicolors), as termenv judged in v1. colorprofile reads NO_COLOR with
+// strconv.ParseBool, so "yes" or "0" would leave colors on, and ignores CLICOLOR=0.
 func teaEnviron(env []string) []string {
-	out := make([]string, 0, len(env))
+	force := envValue(env, "CLICOLOR_FORCE")
+	colorOff := envValue(env, "NO_COLOR") != "" ||
+		(envValue(env, "CLICOLOR") == "0" && (force == "" || force == "0"))
+
+	out := make([]string, 0, len(env)+1)
 
 	for _, kv := range env {
-		if value, ok := strings.CutPrefix(kv, "NO_COLOR="); ok && value != "" {
-			kv = "NO_COLOR=1"
+		if !strings.HasPrefix(kv, "NO_COLOR=") {
+			out = append(out, kv)
 		}
+	}
 
-		out = append(out, kv)
+	if colorOff {
+		out = append(out, "NO_COLOR=1")
 	}
 
 	return out
+}
+
+// envValue returns the value of name in env, from its last entry, or "" if it has none.
+func envValue(env []string, name string) string {
+	for _, kv := range slices.Backward(env) {
+		if value, ok := strings.CutPrefix(kv, name+"="); ok {
+			return value
+		}
+	}
+
+	return ""
 }
 
 // execute runs the command and returns its exit status after all cleanup.
