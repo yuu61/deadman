@@ -1,6 +1,10 @@
 {
   "model": "claude-opus-5-5",
-  "effortLevel": "xhigh",
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "xhigh"
+    }
+  },
   "advisorModel": "fable",
   "language": "日本語",
   "attribution": false
