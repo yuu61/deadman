@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/application/monitoring"
@@ -1232,6 +1233,43 @@ func TestFlagWarningsSurface(t *testing.T) {
 	_, out = drive(t, m, reloadMsg{})
 	if !strings.Contains(out, want) {
 		t.Errorf("a flag warning should survive a reload\n---\n%s", out)
+	}
+}
+
+// A pseudo-version from go build is long; a narrow terminal clips the host facts, not the
+// version, and the async spinner stays.
+func TestTitleKeepsWholeVersion(t *testing.T) {
+	const (
+		version = "v0.10.1-0.20261214040203-1cbdd0482914+dirty"
+		width   = 80
+	)
+
+	for _, async := range []bool{false, true} {
+		t.Run(fmt.Sprintf("async=%v", async), func(t *testing.T) {
+			m := newModel(t, nil, testOptions{
+				Async:       async,
+				Hostname:    strings.Repeat("h", 40),
+				HostAddress: "192.0.2.1",
+				Version:     version,
+			})
+			_, out := drive(t, m, tea.WindowSizeMsg{Width: width, Height: 20})
+			line := strings.TrimRight(ansi.Strip(lineWith(out, "From: ")), " ")
+
+			if !strings.HasSuffix(line, "[ver "+version+"]") {
+				t.Fatalf("title %q lost the end of the version", line)
+			}
+
+			if w := lipgloss.Width(line); w > width {
+				t.Errorf("title width = %d, want at most %d", w, width)
+			}
+
+			host, _, _ := strings.Cut(line, "[ver ")
+			host = strings.TrimRight(host, " ")
+
+			if spun := strings.ContainsAny(host[len(host)-1:], spinnerChars); spun != async {
+				t.Errorf("title %q: spinner shown = %v, want %v", line, spun, async)
+			}
+		})
 	}
 }
 

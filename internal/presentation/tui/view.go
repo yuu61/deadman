@@ -168,13 +168,21 @@ func versionLabel(v string) string {
 	return "[ver " + v + "]"
 }
 
+// titleLine keeps the version whole: a terminal too narrow for both clips the host facts
+// instead, and keeps the async spinner that shows probing is alive.
 func (m Model) titleLine() string {
+	label := versionLabel(m.opts.Version)
+	// Room for the host facts: the margins, the version and at least one space between.
+	room := m.width - len(rear) - len(arrow) - len(label) - 1
+
 	left := m.hostInfo
 	if m.async {
-		left += " " + spinner(m.tick)
+		tail := " " + spinner(m.tick)
+		left = runewidth.Truncate(left, max(room-len(tail), 0), "") + tail
+	} else {
+		left = runewidth.Truncate(left, max(room, 0), "")
 	}
 
-	label := versionLabel(m.opts.Version)
 	leftW := runewidth.StringWidth(left)
 	target := m.width - len(arrow) - len(label) // column where the version starts.
 	gap := max(target-(len(arrow)+leftW), 1)
