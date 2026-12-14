@@ -91,9 +91,10 @@ package: ## リリース用のアーカイブと SHA256SUMS を dist/ に作る 
 		mkdir -p dist/$$name; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(BUILDFLAGS) -o dist/$$name/ ./cmd/deadman; \
 		cp deadman.conf LICENSE dist/$$name/; \
+		cp -R docs dist/$$name/; \
 		sed '/](img\//d' README.md > dist/$$name/README.md; \
 		chmod -R u=rwX,go=rX dist/$$name; \
-		TZ=UTC touch -t "$$touch_time" dist/$$name dist/$$name/*; \
+		TZ=UTC find dist/$$name -exec touch -t "$$touch_time" {} +; \
 		if [ $$os = windows ]; then \
 			(cd dist && ZIP= ZIPOPT= TZ=UTC $(ZIP_BIN) -qrX "$$name.zip" "$$name"); \
 			set -- "$$@" "$$name.zip"; \
