@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"os"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -204,5 +206,56 @@ func assertTCPTimeout(t *testing.T, result probe.Result) {
 
 	if got := target.Snapshot(); got.State != monitor.Down || got.Snt != 1 || got.Loss != 1 {
 		t.Fatalf("TCP timeout was not counted as loss: %+v", got)
+	}
+}
+
+// An unreachable notice counts as loss when this host can route to the target, and is
+// unobserved when the UDP route lookup fails too: then nothing left this host.
+func TestTCPUnreachableChecksThisHostsRoute(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		routeErr error
+		want     probe.ResultCode
+	}{
+		{"network_notice", nil, probe.Failed},
+		{"local_route", os.NewSyscallError("connect", errTCPHostUnreach), probe.Unavailable},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := tcpWithParams(t, "192.0.2.1", probe.TCP{Port: probe.PortNumber(443)})
+
+			var networks []string
+
+			p.dial = func(_ context.Context, network, address string) (net.Conn, error) {
+				networks = append(networks, network)
+
+				if address != "192.0.2.1:443" {
+					t.Errorf("dial address = %q", address)
+				}
+
+				if network == "tcp" {
+					return nil, &net.OpError{
+						Op: "dial", Net: network,
+						Err: os.NewSyscallError("connect", errTCPHostUnreach),
+					}
+				}
+
+				if c.routeErr != nil {
+					return nil, &net.OpError{Op: "dial", Net: network, Err: c.routeErr}
+				}
+
+				client, server := net.Pipe()
+				discard(server.Close())
+
+				return client, nil
+			}
+
+			if got := p.Send(t.Context()); got.Code != c.want {
+				t.Fatalf("Send = %+v, want %v", got, c.want)
+			}
+
+			if !slices.Equal(networks, []string{"tcp", "udp"}) {
+				t.Errorf("dialed %v, want tcp then the udp route check", networks)
+			}
+		})
 	}
 }

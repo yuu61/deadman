@@ -17,25 +17,33 @@ import (
 )
 
 func TestTCPDialResults(t *testing.T) {
+	hostUnreach := os.NewSyscallError("connect", errTCPHostUnreach)
+
 	for _, c := range []struct {
-		name string
-		err  error
-		want probe.ResultCode
+		name       string
+		err        error
+		routeFails bool // whether this host's own route to the target fails.
+		want       probe.ResultCode
 	}{
-		{"connected", nil, probe.Success},
+		{"connected", nil, false, probe.Success},
 		// RST, ICMP port-unreachable and local rejection can share this errno.
-		{"ambiguous_refusal", os.NewSyscallError("connect", errTCPRefused), probe.Unavailable},
-		{"socket_timeout", os.NewSyscallError("connect", errTCPTimeout), probe.Failed},
+		{
+			"ambiguous_refusal", os.NewSyscallError("connect", errTCPRefused), false,
+			probe.Unavailable,
+		},
+		{"socket_timeout", os.NewSyscallError("connect", errTCPTimeout), false, probe.Failed},
 		// A neighbor that never answered, or a router's host unreachable.
-		{"host_unreachable", os.NewSyscallError("connect", errTCPHostUnreach), probe.Failed},
-		{"host_down", os.NewSyscallError("connect", errTCPHostDown), probe.Failed},
-		{"deadline", context.DeadlineExceeded, probe.Failed},
-		{"cancel", context.Canceled, probe.Unavailable},
+		{"host_unreachable", hostUnreach, false, probe.Failed},
+		{"host_down", os.NewSyscallError("connect", errTCPHostDown), false, probe.Failed},
+		// This host's own unreachable route raises the same errno before sending anything.
+		{"local_unreachable_route", hostUnreach, true, probe.Unavailable},
+		{"deadline", context.DeadlineExceeded, false, probe.Failed},
+		{"cancel", context.Canceled, false, probe.Unavailable},
 		// This host's missing route and a router's net unreachable share this errno.
-		{"no_route", os.NewSyscallError("connect", errTCPNetUnreach), probe.Unavailable},
+		{"no_route", os.NewSyscallError("connect", errTCPNetUnreach), false, probe.Unavailable},
 		// IPv6's administratively prohibited and a local refusal share this errno.
-		{"access_denied", os.NewSyscallError("connect", syscall.EACCES), probe.Unavailable},
-		{"socket_error", errors.New("too many open files"), probe.Unavailable},
+		{"access_denied", os.NewSyscallError("connect", syscall.EACCES), false, probe.Unavailable},
+		{"socket_error", errors.New("too many open files"), false, probe.Unavailable},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err := c.err
@@ -43,9 +51,21 @@ func TestTCPDialResults(t *testing.T) {
 				err = &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("dial failed: %w", err)}
 			}
 
-			result := tcpDialResult(err, 1.25)
+			asked := false
+			result := tcpDialResult(err, 1.25, func() bool {
+				asked = true
+
+				return c.routeFails
+			})
+
 			if result.Code != c.want {
 				t.Fatalf("result = %+v, want %v", result, c.want)
+			}
+
+			// Only an unreachable notice costs the route check its socket.
+			unreachable := errors.Is(c.err, errTCPHostUnreach) || errors.Is(c.err, errTCPHostDown)
+			if asked != unreachable {
+				t.Errorf("route checked = %v, want %v", asked, unreachable)
 			}
 
 			if c.want == probe.Success && result.RTT != 1.25 {
