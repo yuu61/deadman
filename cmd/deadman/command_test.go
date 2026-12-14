@@ -38,8 +38,8 @@ func TestCLIExitStatus(t *testing.T) {
 		name   string
 		args   []string
 		code   int
-		stdout string // a prefix of what is written on standard output.
-		stderr string // in standard error; with a usage error, all of it.
+		stdout string // a prefix of standard output, empty if none.
+		stderr string // in standard error, empty if none; with a usage error, all of it.
 	}{
 		{"help", []string{"--help"}, 0, usageLine + "\n\noptions:\n", ""},
 		{"missing_argument", nil, 2, "", usageLine + "\nconfigfile is required\n"},
@@ -85,6 +85,7 @@ func TestCLIExitStatus(t *testing.T) {
 			if code != c.code || !strings.HasPrefix(stdout.String(), c.stdout) ||
 				(c.stdout == "") != (stdout.Len() == 0) ||
 				!strings.Contains(stderr.String(), c.stderr) ||
+				(c.stderr == "") != (stderr.Len() == 0) ||
 				(usageError && stderr.String() != c.stderr) {
 				t.Fatalf(
 					"CLI exit=%d, stdout=%q, stderr=%q; want exit=%d, stdout %q, stderr %q",
