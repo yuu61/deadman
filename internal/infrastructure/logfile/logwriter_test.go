@@ -214,3 +214,58 @@ func TestLogWriterCloseReportsWriteError(t *testing.T) {
 		t.Fatal("Close() = nil, want the write error to surface")
 	}
 }
+
+// A failure the writer recovered from still left the logs without what it failed to
+// write, so Close reports it even though Err, which shows the failure now, is nil again.
+func TestLogWriterCloseReportsRecoveredWriteError(t *testing.T) {
+	dir := t.TempDir()
+	target := monitor.NewTarget("host#1", "host", "192.0.2.1")
+
+	// A directory at the row's log file prevents opening it for append.
+	blocker := filepath.Join(dir, logFileName("host#1"))
+
+	err := os.Mkdir(blocker, logDirPerm)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := NewLogWriter(dir)
+	w.Log(observe(target, probe.SuccessResult(1)), testTime)
+
+	// Nothing else is queued, so the failure stays current until the next line.
+	waitForErr(t, w, func(err error) bool { return err != nil })
+
+	failed := w.Err()
+
+	err = os.Remove(blocker)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w.Log(observe(target, probe.SuccessResult(2)), testTime)
+	waitForErr(t, w, func(err error) bool { return err == nil })
+
+	err = w.Close()
+	if err == nil || !errors.Is(err, failed) {
+		t.Fatalf("Close() = %v, want the recovered failure %v", err, failed)
+	}
+
+	if lines := readLogLines(t, dir, logFileName("host#1")); len(lines) != 1 {
+		t.Fatalf("log after recovering = %v, want the second result only", lines)
+	}
+}
+
+// waitForErr waits until w.Err() satisfies done.
+func waitForErr(t *testing.T, w *LogWriter, done func(error) bool) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for err := w.Err(); !done(err); err = w.Err() {
+		if time.Now().After(deadline) {
+			t.Fatalf("Err() = %v, still waiting", err)
+		}
+
+		<-time.After(time.Millisecond)
+	}
+}
