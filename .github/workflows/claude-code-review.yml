@@ -1,45 +1,70 @@
 name: Claude Code Review
 
+# プルリクを Claude Code がレビューし、Claude GitHub App（claude[bot]）として差分の行とプルリクにコメントする。
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
-    # Optional: Only run on specific file changes
-    # paths:
-    #   - "src/**/*.ts"
-    #   - "src/**/*.tsx"
-    #   - "src/**/*.js"
-    #   - "src/**/*.jsx"
+    types: [opened, ready_for_review, reopened]
+
+# 同じプルリクのレビューは1件ずつ実行する。途中で止めると指摘が一部だけ投稿されるため、
+# 実行中のものは止めない。待っているものは最新の1件にまとまる。
+concurrency:
+  group: claude-code-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
   claude-review:
-    # Optional: Filter by PR author
-    # if: |
-    #   github.event.pull_request.user.login == 'external-contributor' ||
-    #   github.event.pull_request.user.login == 'new-developer' ||
-    #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
-
+    # fork からのプルリクには秘密情報が渡らない。このリポジトリ自体が upa/deadman の fork で、
+    # head.repo.fork は自分のブランチでも true になるため、リポジトリ名で同じリポジトリのブランチかを見る。
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Claude は App のトークンで GitHub を操作する。GITHUB_TOKEN は checkout と、App のトークンとの交換に使う。
     permissions:
       contents: read
-      pull-requests: write
-      issues: read
       id-token: write
+      issues: read
+      pull-requests: read
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
+          # 差分の行番号と読むファイルを揃えるため、マージ結果ではなく head を使う。
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 1
+
+      # Claude の設定とレビューの手順は既定のブランチから読む。プルリクのブランチにないときも、
+      # プルリクで変えたときも、マージ済みのものを使う。
+      - name: Fetch Claude config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/.claude"
+          for file in settings.json review.md; do
+            gh api "repos/$REPO/contents/.github/.claude/$file?ref=$REF" -H "Accept: application/vnd.github.raw" > "$RUNNER_TEMP/.claude/$file"
+          done
 
       - name: Run Claude Code Review
         id: claude-review
         uses: anthropics/claude-code-action@v1
         with:
+          # Claude のサブスクリプションの利用枠を使う。枠はトークンを作った人の Claude・Claude Code の利用と共有する。
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
-          plugins: 'code-review@claude-code-plugins'
-          prompt: '/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
-          claude_args: '--model claude-opus-4-8'
-          # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
-          # or https://code.claude.com/docs/en/cli-reference for available options
+          # Claude Code の設定は claude.yml と同じファイルで揃える。
+          settings: ${{ runner.temp }}/.claude/settings.json
+          # claude.yml と同じ引数にする。
+          # settings をファイルで渡すと auto モードが既定にならないため明示し、ツールの可否は安全性の判定に任せる。
+          # inline コメントの MCP は --allowedTools に名前があるときだけ起動する。
+          # レビューの手順は @claude で頼まれたレビューと共通にし、system prompt に足す。
+          claude_args: |
+            --permission-mode auto
+            --allowedTools "mcp__github_inline_comment__create_inline_comment"
+            --append-system-prompt-file ${{ runner.temp }}/.claude/review.md
+          prompt: |
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            HEAD SHA: ${{ github.event.pull_request.head.sha }}
 
+            このプルリクをレビューする。作業ディレクトリにはプルリクの HEAD SHA を checkout してある。
+            最後の返答はプルリクに投稿されない。
