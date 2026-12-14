@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/application/monitoring"
@@ -40,7 +40,7 @@ func TestHeaderWarningsLeaveRoomForTheTargets(t *testing.T) {
 		t.Fatalf("viewport %+v shows %d rows, want all 3", vp, vp.count)
 	}
 
-	view := m.View()
+	view := m.screen()
 	assertNoLineExceedsWidth(t, view, 160)
 
 	if strings.Count(view, "\n")+1 > 24 {

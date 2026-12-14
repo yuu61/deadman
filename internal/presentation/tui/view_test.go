@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yuu61/deadman/internal/application/config"
@@ -43,7 +43,7 @@ func drive(t *testing.T, m Model, msgs ...tea.Msg) (Model, string) {
 		}
 	}
 
-	return m, m.View()
+	return m, m.screen()
 }
 
 // fillWideCounts fills every target's history with full successes and forces 6-digit
@@ -199,12 +199,12 @@ func TestSeparatorLabelFollowsHostnameWidth(t *testing.T) {
 		Params: probe.Direct{},
 	}
 
-	m, _ = drive(t, m, reloadMsg{}, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+	m, _ = drive(t, m, reloadMsg{}, tea.KeyPressMsg{Code: 'h', Text: "h"})
 	if row := m.rowLine(0, 80); strings.Index(row, "Group") != 7 {
 		t.Errorf("hidden HOSTNAME should use the default separator prefix: %q", row)
 	}
 
-	m, _ = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+	m, _ = drive(t, m, tea.KeyPressMsg{Code: 'h', Text: "h"})
 	if row := m.rowLine(0, 80); strings.Index(row, "Group") != 11 {
 		t.Errorf("restored HOSTNAME should restore the midpoint alignment: %q", row)
 	}
@@ -230,7 +230,7 @@ func TestViaColumnAndToggle(t *testing.T) {
 	}
 
 	// 'v' hides the VIA column.
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'v', Text: "v"})
 	for _, gone := range []string{"VIA", "nexthop 10.98.38.9"} {
 		if strings.Contains(out, gone) {
 			t.Errorf("after toggle: %q should be hidden\n---\n%s", gone, out)
@@ -238,7 +238,7 @@ func TestViaColumnAndToggle(t *testing.T) {
 	}
 
 	// 'v' again restores it.
-	_, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
+	_, out = drive(t, m, tea.KeyPressMsg{Code: 'v', Text: "v"})
 	if !strings.Contains(out, "nexthop 10.98.38.9") {
 		t.Errorf("after second toggle: VIA should be back\n---\n%s", out)
 	}
@@ -279,7 +279,7 @@ func TestHostAddrColumnToggle(t *testing.T) {
 	}
 
 	// 'h' hides HOSTNAME (header label and the target name), ADDRESS stays.
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'h', Text: "h"})
 	if strings.Contains(out, "HOSTNAME") || strings.Contains(out, "alpha") {
 		t.Errorf("after 'h' the HOSTNAME column should be hidden\n---\n%s", out)
 	}
@@ -290,7 +290,7 @@ func TestHostAddrColumnToggle(t *testing.T) {
 
 	// 'a' now also hides ADDRESS; both identity columns are gone (only RESULT-side
 	// content remains), which the user explicitly allows.
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'a', Text: "a"})
 	if strings.Contains(out, "ADDRESS") || strings.Contains(out, "203.0.113.7") {
 		t.Errorf("after 'a' the ADDRESS column should be hidden too\n---\n%s", out)
 	}
@@ -298,8 +298,8 @@ func TestHostAddrColumnToggle(t *testing.T) {
 	// 'h' then 'a' restore both.
 	_, out = drive(
 		t, m,
-		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}},
-		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}},
+		tea.KeyPressMsg{Code: 'h', Text: "h"},
+		tea.KeyPressMsg{Code: 'a', Text: "a"},
 	)
 	for _, want := range []string{"alpha", "203.0.113.7"} {
 		if !strings.Contains(out, want) {
@@ -461,7 +461,7 @@ func TestMinMaxToggleHidesColumns(t *testing.T) {
 	}
 
 	// 'm' hides MIN/MAX; JIT/FAIL and the rest stay.
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'm', Text: "m"})
 
 	for _, gone := range []string{"MIN", "MAX"} {
 		if strings.Contains(out, gone) {
@@ -476,7 +476,7 @@ func TestMinMaxToggleHidesColumns(t *testing.T) {
 	}
 
 	// 'm' again restores them.
-	_, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	_, out = drive(t, m, tea.KeyPressMsg{Code: 'm', Text: "m"})
 	if !strings.Contains(out, "MIN") || !strings.Contains(out, "MAX") {
 		t.Errorf("after second toggle: MIN/MAX should be back\n---\n%s", out)
 	}
@@ -539,7 +539,7 @@ func TestViewEmptyBeforeSize(t *testing.T) {
 		testOptions{Scale: 10},
 	)
 
-	if out := m.View(); out != "" {
+	if out := m.screen(); out != "" {
 		t.Errorf("expected empty view before WindowSizeMsg, got %q", out)
 	}
 }
@@ -561,7 +561,7 @@ func TestRefreshKeyResetsStats(t *testing.T) {
 		t.Fatalf("Snt = %d, want 1", snapshotAt(t, m, 0).Snt)
 	}
 
-	m, _ = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m, _ = drive(t, m, tea.KeyPressMsg{Code: 'r', Text: "r"})
 	if snapshotAt(t, m, 0).Snt != 0 {
 		t.Errorf("after 'r', Snt = %d, want 0", snapshotAt(t, m, 0).Snt)
 	}
@@ -588,25 +588,25 @@ func TestPrecisionCycle(t *testing.T) {
 	}
 
 	// 'p' -> ms.1: RTT 5 renders with one decimal.
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'p', Text: "p"})
 	if !strings.Contains(out, "(p)recision[ms.1]") || !strings.Contains(out, "5.0") {
 		t.Errorf("after p: want (p)recision[ms.1] and 5.0\n---\n%s", out)
 	}
 
 	// 'p' -> ms.2: two decimals.
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'p', Text: "p"})
 	if !strings.Contains(out, "(p)recision[ms.2]") || !strings.Contains(out, "5.00") {
 		t.Errorf("after p,p: want (p)recision[ms.2] and 5.00\n---\n%s", out)
 	}
 
 	// 'p' -> ms.3: three decimals (µs resolution, still in ms units).
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'p', Text: "p"})
 	if !strings.Contains(out, "(p)recision[ms.3]") || !strings.Contains(out, "5.000") {
 		t.Errorf("after p,p,p: want (p)recision[ms.3] and 5.000\n---\n%s", out)
 	}
 
 	// 'p' wraps back to ms.
-	_, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	_, out = drive(t, m, tea.KeyPressMsg{Code: 'p', Text: "p"})
 	if !strings.Contains(out, "(p)recision[ms]") {
 		t.Errorf("after p×4: should wrap to (p)recision[ms]\n---\n%s", out)
 	}
@@ -625,13 +625,13 @@ func TestScaleStepKeys(t *testing.T) {
 	}
 
 	// down steps to a finer scale (10 -> 5).
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 	if !strings.Contains(out, "RTT Scale 5ms") {
 		t.Errorf("after down: want scale 5\n---\n%s", out)
 	}
 
 	// up steps coarser (5 -> 10 -> 20).
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyUp}, tea.KeyMsg{Type: tea.KeyUp})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: tea.KeyUp}, tea.KeyPressMsg{Code: tea.KeyUp})
 	if !strings.Contains(out, "RTT Scale 20ms") {
 		t.Errorf("after up,up: want scale 20\n---\n%s", out)
 	}
@@ -643,7 +643,7 @@ func TestScaleStepKeys(t *testing.T) {
 
 	downs := make([]tea.Msg, len(scaleSteps))
 	for i := range downs {
-		downs[i] = tea.KeyMsg{Type: tea.KeyDown}
+		downs[i] = tea.KeyPressMsg{Code: tea.KeyDown}
 	}
 
 	m, out = drive(t, m, downs...)
@@ -652,7 +652,7 @@ func TestScaleStepKeys(t *testing.T) {
 	}
 
 	// further down past the floor stays clamped at the floor.
-	_, out = drive(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	_, out = drive(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 	if !strings.Contains(out, "RTT Scale "+floor+"ms") {
 		t.Errorf("further down past the floor must stay at %sms\n---\n%s", floor, out)
 	}
@@ -710,7 +710,7 @@ func TestScaleRebucketsExistingBar(t *testing.T) {
 	}
 
 	// 'down' to scale 5 re-buckets the SAME stored result to ▄ (no new probe).
-	_, out = drive(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	_, out = drive(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 	if !strings.Contains(out, "▄") || strings.Contains(out, "▂") {
 		t.Errorf("after down to scale 5, RTT 15 should re-bucket to ▄ not ▂\n---\n%s", out)
 	}
@@ -732,19 +732,19 @@ func TestLogModeKey(t *testing.T) {
 	}
 
 	// 'l' -> base e: the footer switches to floor wording and the xe factor.
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'l', Text: "l"})
 	if !strings.Contains(out, "RTT floor 10ms xe.") {
 		t.Errorf("after l: want 'RTT floor 10ms xe'\n---\n%s", out)
 	}
 
 	// 'l' -> base e²: the xe2 factor (the trailing '.' keeps this from matching xe).
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'l', Text: "l"})
 	if !strings.Contains(out, "RTT floor 10ms xe2.") {
 		t.Errorf("after l,l: want xe2\n---\n%s", out)
 	}
 
 	// 'l' wraps back to linear.
-	_, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+	_, out = drive(t, m, tea.KeyPressMsg{Code: 'l', Text: "l"})
 	if !strings.Contains(out, "RTT Scale 10ms") {
 		t.Errorf("after l×3: should wrap back to linear\n---\n%s", out)
 	}
@@ -769,7 +769,7 @@ func TestLogModeRebucketsBar(t *testing.T) {
 	}
 
 	// switch to log ×e: 50ms re-buckets from ▆ to ▂.
-	_, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+	_, out = drive(t, m, tea.KeyPressMsg{Code: 'l', Text: "l"})
 	if !strings.Contains(out, "▂") || strings.Contains(out, "▆") {
 		t.Errorf("in log ×e, RTT 50 should re-bucket to ▂ not ▆\n---\n%s", out)
 	}
@@ -809,9 +809,9 @@ func TestReloadPreservesScaleAndPrecision(t *testing.T) {
 	// Live: step the scale to 5, cycle precision to ms.1, and switch to log mode.
 	m, _ = drive(t, m,
 		tea.WindowSizeMsg{Width: 120, Height: 40},
-		tea.KeyMsg{Type: tea.KeyDown},
-		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}},
-		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}},
+		tea.KeyPressMsg{Code: tea.KeyDown},
+		tea.KeyPressMsg{Code: 'p', Text: "p"},
+		tea.KeyPressMsg{Code: 'l', Text: "l"},
 	)
 
 	// Reload reparses the file: columns reset to it (MIN hidden), but the live
@@ -909,7 +909,7 @@ func TestScrollKeysMoveAndClamp(t *testing.T) {
 	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 20})
 
 	// G -> bottom: last row visible, first gone, indicator ends at the total.
-	mBot, out := drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	mBot, out := drive(t, m, tea.KeyPressMsg{Code: 'G', Text: "G"})
 	if !strings.Contains(out, "h049") || strings.Contains(out, "h000") {
 		t.Errorf("G should reveal the bottom\n---\n%s", out)
 	}
@@ -919,19 +919,19 @@ func TestScrollKeysMoveAndClamp(t *testing.T) {
 	}
 
 	// j at the bottom is a no-op (clamped), not an over-scroll.
-	_, out = drive(t, mBot, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	_, out = drive(t, mBot, tea.KeyPressMsg{Code: 'j', Text: "j"})
 	if !strings.Contains(out, "-50/50]") || !strings.Contains(out, "h049") {
 		t.Errorf("j past the bottom must clamp\n---\n%s", out)
 	}
 
 	// g -> top.
-	_, out = drive(t, mBot, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	_, out = drive(t, mBot, tea.KeyPressMsg{Code: 'g', Text: "g"})
 	if !strings.Contains(out, "h000") || strings.Contains(out, "h049") {
 		t.Errorf("g should return to the top\n---\n%s", out)
 	}
 
 	// PgUp from the bottom moves up by a page (away from the last row).
-	_, out = drive(t, mBot, tea.KeyMsg{Type: tea.KeyPgUp})
+	_, out = drive(t, mBot, tea.KeyPressMsg{Code: tea.KeyPgUp})
 	if strings.Contains(out, "h049") {
 		t.Errorf("PgUp from the bottom should scroll up\n---\n%s", out)
 	}
@@ -945,7 +945,7 @@ func TestViewportResizeReclamps(t *testing.T) {
 	// Scroll to the bottom while overflowing.
 	m, _ = drive(t, m,
 		tea.WindowSizeMsg{Width: 120, Height: 20},
-		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}},
+		tea.KeyPressMsg{Code: 'G', Text: "G"},
 	)
 	if m.scrollTop == 0 {
 		t.Fatal("precondition: expected a non-zero scrollTop after G, got 0")
@@ -981,7 +981,7 @@ func TestReloadShrinkClampsScroll(t *testing.T) {
 	// Overflow and scroll to the bottom.
 	m, _ = drive(t, m,
 		tea.WindowSizeMsg{Width: 120, Height: 20},
-		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}},
+		tea.KeyPressMsg{Code: 'G', Text: "G"},
 	)
 
 	// Reload a 3-row config: the new set fits, so scrollTop clamps to 0.
@@ -1018,7 +1018,7 @@ func TestArrowUsesAbsoluteIndexWhenScrolled(t *testing.T) {
 	m.arrowIdx = 40
 	_, out := drive(t, m,
 		tea.WindowSizeMsg{Width: 120, Height: 20},
-		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}},
+		tea.KeyPressMsg{Code: 'G', Text: "G"},
 	)
 
 	if n := strings.Count(out, arrow); n != 1 {
@@ -1106,19 +1106,19 @@ func TestScrollPageDownAndAliases(t *testing.T) {
 	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 20})
 
 	// PgDown from the top advances the window past the first page.
-	_, out := drive(t, m, tea.KeyMsg{Type: tea.KeyPgDown})
+	_, out := drive(t, m, tea.KeyPressMsg{Code: tea.KeyPgDown})
 	if strings.Contains(out, "h000") {
 		t.Errorf("PgDown should advance past the top\n---\n%s", out)
 	}
 
 	// End -> bottom.
-	mEnd, out := drive(t, m, tea.KeyMsg{Type: tea.KeyEnd})
+	mEnd, out := drive(t, m, tea.KeyPressMsg{Code: tea.KeyEnd})
 	if !strings.Contains(out, "h049") || !strings.Contains(out, "-50/50]") {
 		t.Errorf("End should jump to the bottom\n---\n%s", out)
 	}
 
 	// Home from the bottom returns to the top.
-	_, out = drive(t, mEnd, tea.KeyMsg{Type: tea.KeyHome})
+	_, out = drive(t, mEnd, tea.KeyPressMsg{Code: tea.KeyHome})
 	if !strings.Contains(out, "h000") || strings.Contains(out, "h049") {
 		t.Errorf("Home should return to the top\n---\n%s", out)
 	}

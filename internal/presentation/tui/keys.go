@@ -1,10 +1,10 @@
 package tui
 
-import tea "github.com/charmbracelet/bubbletea"
+import tea "charm.land/bubbletea/v2"
 
 // handleKey processes a keypress: the control keys (quit, refresh 'r', reload 'R')
 // are handled here; the display-only keys are delegated to handleViewKey.
-func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c":
 		m.Close()
@@ -31,7 +31,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // The layout-changing keys clampScroll after recalcWidths: a stat-column toggle
 // shifts minColumnWidth, which can change effectiveCols and thus the vertical
 // capacity, so the scroll position must be re-pinned just like a column-count change.
-func (m Model) handleViewKey(msg tea.KeyMsg) Model {
+func (m Model) handleViewKey(msg tea.KeyPressMsg) Model {
 	switch msg.String() {
 	case "m":
 		// Toggle the MIN/MAX pair: show both unless both are already shown. The

@@ -248,5 +248,5 @@ func (m Model) splitScrollStatus(vp viewport) string {
 	text := fmt.Sprintf("%s[%d-%d/%d] j/k scroll  PgUp/PgDn page  g/G top/bottom", rear,
 		vp.top+1, vp.top+vp.count, m.grid.rows)
 
-	return styleBold.Render(strings.TrimRight(padCell(text, m.width), " "))
+	return m.styleBold.Styled(strings.TrimRight(padCell(text, m.width), " "))
 }

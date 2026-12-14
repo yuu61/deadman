@@ -5,7 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
@@ -14,8 +15,16 @@ import (
 	"github.com/yuu61/deadman/internal/presentation/resultbar"
 )
 
-// View renders the entire screen.
-func (m Model) View() string {
+// View draws the screen on the alternate screen buffer.
+func (m Model) View() tea.View {
+	v := tea.NewView(m.screen())
+	v.AltScreen = true
+
+	return v
+}
+
+// screen renders the entire screen.
+func (m Model) screen() string {
 	if m.width <= 0 {
 		return ""
 	}
@@ -31,7 +40,7 @@ func (m Model) View() string {
 	sb.WriteByte('\n')
 
 	for _, w := range m.headerWarnings() {
-		sb.WriteString(styleDown.Render("! " + w))
+		sb.WriteString(m.styleDown.Styled("! " + w))
 		sb.WriteByte('\n')
 	}
 
@@ -149,13 +158,13 @@ func (m Model) scrollStatus(vp viewport) string {
 		len(m.rows()),
 	)
 
-	return styleBold.Render(runewidth.Truncate(s, m.width, ""))
+	return m.styleBold.Styled(runewidth.Truncate(s, m.width, ""))
 }
 
 func (m Model) centerTitle() string {
 	pad := max((m.width-len(titleProgName))/2, 0)
 
-	return strings.Repeat(" ", pad) + styleBold.Render(titleProgName)
+	return strings.Repeat(" ", pad) + m.styleBold.Styled(titleProgName)
 }
 
 // versionLabel renders the title-bar version tag from the build version, falling back to
@@ -187,7 +196,7 @@ func (m Model) titleLine() string {
 	target := m.width - len(arrow) - len(label) // column where the version starts.
 	gap := max(target-(len(arrow)+leftW), 1)
 
-	return rear + styleBold.Render(left) + strings.Repeat(" ", gap) + styleBold.Render(label)
+	return rear + m.styleBold.Styled(left) + strings.Repeat(" ", gap) + m.styleBold.Styled(label)
 }
 
 func (m Model) headerLine() string {
@@ -206,7 +215,7 @@ func (m Model) headerLine() string {
 
 	h += m.statsHeader() + "  RESULT"
 
-	return styleBold.Render(h)
+	return m.styleBold.Styled(h)
 }
 
 // rowLine renders the line at absolute index idx: a separator spans width, and a row
@@ -269,10 +278,10 @@ func (m Model) targetLine(idx int, r monitoring.Monitored) string {
 // could not be built (within the RESULT column), and is bold like any row not answering.
 func (m Model) rejectedLine(idx int, r monitoring.Rejected) string {
 	text := m.rowText(rear, "", r.Name, r.Addr, m.labels[idx], monitor.Stats{})
-	cell := styleFail.Render(resultbar.FailureGlyph)
+	cell := m.styleFail.Styled(resultbar.FailureGlyph)
 
 	if w := m.resW - len(resultbar.FailureGlyph) - 1; w > 0 {
-		cell += " " + styleDown.Render(runewidth.Truncate(r.Reason, w, ""))
+		cell += " " + m.styleDown.Styled(runewidth.Truncate(r.Reason, w, ""))
 	}
 
 	return text + cell
@@ -283,7 +292,7 @@ func (m Model) rejectedLine(idx int, r monitoring.Rejected) string {
 func (m Model) rowText(ar, mark, name, addr, via string, st monitor.Stats) string {
 	cell := func(key, s string, w int) string {
 		if key == mark {
-			return markedCell(s, w)
+			return m.markedCell(s, w)
 		}
 
 		return padRight(s, w)
@@ -304,7 +313,7 @@ func (m Model) rowText(ar, mark, name, addr, via string, st monitor.Stats) strin
 
 	text += m.statsLine(st)
 	if st.State != monitor.Up {
-		text = styleBold.Render(text)
+		text = m.styleBold.Styled(text)
 	}
 
 	return text
@@ -337,10 +346,10 @@ func (m Model) markColumn() string {
 
 // markedCell is padRight with the recent-failure underline on the text but not its
 // padding, so the underline is as long as the name.
-func markedCell(s string, w int) string {
+func (m Model) markedCell(s string, w int) string {
 	s = runewidth.Truncate(s, w, "")
 
-	return markRecentFail(s) + strings.Repeat(" ", max(w-displayWidth(s), 0))
+	return m.styleMark.Styled(s) + strings.Repeat(" ", max(w-displayWidth(s), 0))
 }
 
 // renderColumns lays the visible window out as vp.cols side-by-side newspaper
@@ -409,7 +418,7 @@ func joinColumns(blocks [][]string) string {
 }
 
 // padCell fits s to exactly w display columns, measuring width ANSI-aware
-// (lipgloss.Width ignores the SGR escapes styleBold/styleFail/rttStyle/markRecentFail
+// (lipgloss.Width ignores the SGR escapes styleBold/styleFail/rttStyle/styleMark
 // add, and ansi.Truncate never cuts mid-escape) so the colored glyphs, bold rows and
 // underlined names stay intact — unlike padRight, whose runewidth basis would count
 // the escape bytes.

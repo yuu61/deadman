@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"golang.org/x/sys/unix"
 )
 
@@ -16,7 +16,7 @@ type terminalTestModel struct{}
 
 func (terminalTestModel) Init() tea.Cmd                         { return tea.Quit }
 func (m terminalTestModel) Update(tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
-func (terminalTestModel) View() string                          { return "" }
+func (terminalTestModel) View() tea.View                        { return tea.NewView("") }
 
 func TestWatchTerminalStopsAfterProgramExit(t *testing.T) {
 	for range 10 {

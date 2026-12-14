@@ -9,7 +9,8 @@ import (
 	"slices"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/yuu61/deadman/internal/application/monitoring"
 )
@@ -30,13 +31,15 @@ type Options struct {
 
 // Model is the Bubble Tea model. Its state is grouped by concern: the link to the
 // monitoring session, the view preferences the keys adjust, the layout the terminal size
-// and the rows make of them, and the probing indicator. The groups are embedded, so their
-// fields and methods read as the model's own.
+// and the rows make of them, the probing indicator, and the look the terminal's colors
+// make of the styles. The groups are embedded, so their fields and methods read as the
+// model's own.
 type Model struct {
 	link
 	viewPrefs
 	layout
 	indicator
+	look
 
 	opts        Options
 	hostInfo    string
@@ -129,8 +132,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.clampScroll()
 
 		return m, nil
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+	case tea.ColorProfileMsg:
+		return m.handleColorProfile(msg.Profile)
+	case tea.BackgroundColorMsg:
+		return m.handleBackground(msg), nil
 	case reloadMsg:
 		return m, taskCommand(m.session.Reload())
 	case monitoring.Event:
@@ -143,6 +150,32 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // Close stops monitoring and any pending reload, including after a program error or
 // kill.
 func (m Model) Close() { m.session.Close() }
+
+// handleColorProfile restyles the screen for the color profile Bubble Tea detected and,
+// when there is color to draw, asks the terminal for its background. The reply comes
+// back as a BackgroundColorMsg through Bubble Tea's own input reader, so it is never read
+// as a keystroke. Until it comes, and on a terminal that never answers, the background
+// counts as dark.
+func (m Model) handleColorProfile(p colorprofile.Profile) (tea.Model, tea.Cmd) {
+	m.look = newLook(p, m.bg)
+	if !m.colored {
+		return m, nil
+	}
+
+	return m, tea.RequestBackgroundColor
+}
+
+// handleBackground restyles the screen for the background the terminal answered with.
+func (m Model) handleBackground(msg tea.BackgroundColorMsg) Model {
+	bg := darkBackground
+	if !msg.IsDark() {
+		bg = lightBackground
+	}
+
+	m.look = newLook(m.profile, bg)
+
+	return m
+}
 
 // composeWarnings builds the header warning list: the flag warnings (e.g. an invalid -s)
 // lead, then the config's startup/build warnings, then the log's dropped lines. New, a

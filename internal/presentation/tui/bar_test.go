@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yuu61/deadman/internal/application/config"
@@ -12,7 +12,7 @@ import (
 )
 
 // barKey is the 'b' keypress that cycles the RESULT-bar glyph set.
-var barKey = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'b'}}
+var barKey = tea.KeyPressMsg{Code: 'b', Text: "b"}
 
 // lastGlyph returns the final cell of the row showing addr — the newest result glyph,
 // since the single probe fed in by these tests is the whole bar.

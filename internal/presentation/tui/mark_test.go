@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/muesli/termenv"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -52,15 +54,16 @@ func TestRecentFailureMark(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			withColor(t, termenv.ANSI, true)
-
 			m := newModel(t, specs, testOptions{Scale: 10})
+			m = withColor(t, m, colorprofile.ANSI, darkBackground)
 			m, _ = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
 			_, out := drive(t, m, c.results...)
 
 			row := lineWith(out, "203.0.113.7")
-			if got := strings.Contains(row, sgrUnderline+"alpha\x1b[0m"); got != c.underline {
-				t.Errorf("name underlined = %v, want %v\n---\n%q", got, c.underline, row)
+
+			underlined := strings.Contains(row, sgrUnderline+"alpha"+ansi.ResetStyle)
+			if underlined != c.underline {
+				t.Errorf("name underlined = %v, want %v\n---\n%q", underlined, c.underline, row)
 			}
 
 			if got := strings.HasPrefix(row, sgrBold); got != c.bold {
@@ -70,23 +73,42 @@ func TestRecentFailureMark(t *testing.T) {
 	}
 }
 
-// TestRecentFailureMarkWithoutColor checks NO_COLOR (the Ascii profile) drops the
-// underline along with every other style, leaving the name as plain padded text.
-func TestRecentFailureMarkWithoutColor(t *testing.T) {
-	withColor(t, termenv.Ascii, true)
-
+// TestRowEmphasisWithoutColor checks NO_COLOR (the Ascii profile) keeps the row
+// emphasis, which is not color: the underline of a target answering again and the bold
+// of one not answering. The row asks for no color at all.
+func TestRowEmphasisWithoutColor(t *testing.T) {
 	specs := []config.Line{
 		config.Target{Name: "alpha", Addr: "203.0.113.7", Params: probe.Direct{}},
+		config.Target{Name: "beta", Addr: "203.0.113.8", Params: probe.Direct{}},
 	}
 	m := newModel(t, specs, testOptions{Scale: 10})
-	m, out := drive(t, m,
+	m = withColor(t, m, colorprofile.ASCII, darkBackground)
+	_, out := drive(t, m,
 		tea.WindowSizeMsg{Width: 120, Height: 40},
-		success(1), failure(), success(1),
+		// The rows are probed in turn: alpha answers again after a failure, beta fails.
+		success(1), answer{row: 1, res: probe.FailedResult()},
+		failure(), answer{row: 1, res: probe.FailedResult()},
+		success(1),
 	)
 
-	if row := lineWith(out, "203.0.113.7"); strings.Contains(row, "\x1b") ||
-		!strings.Contains(row, padRight("alpha", m.hostW)+" 203.0.113.7") {
-		t.Errorf("without color the name should be plain padded text\n---\n%q", row)
+	sgr := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	allowed := map[string]bool{sgrUnderline: true, sgrBold: true, ansi.ResetStyle: true}
+
+	for _, addr := range []string{"203.0.113.7", "203.0.113.8"} {
+		for _, seq := range sgr.FindAllString(lineWith(out, addr), -1) {
+			if !allowed[seq] {
+				t.Errorf("row %s asks for %q without color", addr, seq)
+			}
+		}
+	}
+
+	alpha := lineWith(out, "203.0.113.7")
+	if !strings.Contains(alpha, sgrUnderline+"alpha"+ansi.ResetStyle) {
+		t.Errorf("a target answering again should keep its underline\n---\n%q", alpha)
+	}
+
+	if row := lineWith(out, "203.0.113.8"); !strings.HasPrefix(row, sgrBold) {
+		t.Errorf("a target not answering should stay bold\n---\n%q", row)
 	}
 }
 
@@ -94,19 +116,18 @@ func TestRecentFailureMarkWithoutColor(t *testing.T) {
 // once enough successes push the failure past the bar's width, the name is plain again,
 // although the failure is still in the retained history.
 func TestRecentFailureMarkClearsWhenScrolledOut(t *testing.T) {
-	withColor(t, termenv.ANSI, true)
-
 	specs := []config.Line{
 		config.Target{Name: "alpha", Addr: "203.0.113.7", Params: probe.Direct{}},
 	}
 	m := newModel(t, specs, testOptions{Scale: 10})
+	m = withColor(t, m, colorprofile.ANSI, darkBackground)
 	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 80, Height: 40}, failure())
 
 	for range m.resW - 1 {
 		m, _ = drive(t, m, success(1))
 	}
 
-	if row := lineWith(m.View(), "203.0.113.7"); !strings.Contains(row, sgrUnderline) {
+	if row := lineWith(m.screen(), "203.0.113.7"); !strings.Contains(row, sgrUnderline) {
 		t.Fatalf("failure at the bar's last cell should still mark the name\n---\n%q", row)
 	}
 
@@ -141,9 +162,8 @@ func TestRecentFailureMarkMovesWithHiddenColumns(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			withColor(t, termenv.ANSI, true)
-
 			m := newModel(t, specs, testOptions{Scale: 10, Columns: c.hidden})
+			m = withColor(t, m, colorprofile.ANSI, darkBackground)
 			m, out := drive(t, m,
 				tea.WindowSizeMsg{Width: 120, Height: 40},
 				success(1), failure(), success(1),
@@ -160,7 +180,7 @@ func TestRecentFailureMarkMovesWithHiddenColumns(t *testing.T) {
 				return
 			}
 
-			if !strings.Contains(row, sgrUnderline+c.want+"\x1b[0m") {
+			if !strings.Contains(row, sgrUnderline+c.want+ansi.ResetStyle) {
 				t.Errorf("want %q underlined (via %q)\n---\n%q", c.want, rowLabel(m.rows()[0]), row)
 			}
 

@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"testing"
-
-	"github.com/charmbracelet/lipgloss"
 )
 
 // parseHex reads a "#RRGGBB" TrueColor value back into an srgb.
@@ -73,9 +71,9 @@ func TestRampReference(t *testing.T) {
 	}
 
 	for i, w := range want {
-		wantColor := lipgloss.CompleteAdaptiveColor{
-			Dark: lipgloss.CompleteColor{TrueColor: w.dark, ANSI256: w.dark256, ANSI: w.ansiDark},
-			Light: lipgloss.CompleteColor{
+		wantColor := Adaptive{
+			Dark: Color{TrueColor: w.dark, ANSI256: w.dark256, ANSI: w.ansiDark},
+			Light: Color{
 				TrueColor: w.light,
 				ANSI256:   w.light256,
 				ANSI:      w.ansiLight,
@@ -344,12 +342,12 @@ func TestXterm256(t *testing.T) {
 // under white), xterm 231 on 160 at 256 colors and the bright white on the normal red at
 // 16 colors, the same on either background.
 func TestFailure(t *testing.T) {
-	glyph := lipgloss.CompleteColor{TrueColor: "#FFFFFF", ANSI256: "231", ANSI: "15"}
-	fill := lipgloss.CompleteColor{TrueColor: "#E72300", ANSI256: "160", ANSI: "1"}
+	glyph := Color{TrueColor: "#FFFFFF", ANSI256: "231", ANSI: "15"}
+	fill := Color{TrueColor: "#E72300", ANSI256: "160", ANSI: "1"}
 
 	want := Cell{
-		Fg: lipgloss.CompleteAdaptiveColor{Dark: glyph, Light: glyph},
-		Bg: lipgloss.CompleteAdaptiveColor{Dark: fill, Light: fill},
+		Fg: Adaptive{Dark: glyph, Light: glyph},
+		Bg: Adaptive{Dark: fill, Light: fill},
 	}
 	if got := Failure(); got != want {
 		t.Errorf("Failure() = %+v, want %+v", got, want)
@@ -399,7 +397,7 @@ func TestFailureReadable(t *testing.T) {
 func TestFailureApartFromRamp(t *testing.T) {
 	f := Failure()
 
-	for _, fill := range []lipgloss.CompleteColor{f.Bg.Dark, f.Bg.Light} {
+	for _, fill := range []Color{f.Bg.Dark, f.Bg.Light} {
 		if fill.TrueColor == "" || fill.ANSI256 == "" || fill.ANSI == "" {
 			t.Errorf("Failure() fill %+v is empty at some depth", fill)
 		}
@@ -407,7 +405,7 @@ func TestFailureApartFromRamp(t *testing.T) {
 
 	for _, n := range []int{8, 10} {
 		for i, c := range Ramp(n) {
-			for _, p := range [][2]lipgloss.CompleteColor{{c.Dark, f.Fg.Dark}, {c.Light, f.Fg.Light}} {
+			for _, p := range [][2]Color{{c.Dark, f.Fg.Dark}, {c.Light, f.Fg.Light}} {
 				level, fail := p[0], p[1]
 				if level.TrueColor == fail.TrueColor || level.ANSI256 == fail.ANSI256 ||
 					level.ANSI == fail.ANSI {

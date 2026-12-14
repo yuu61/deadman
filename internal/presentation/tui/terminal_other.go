@@ -5,7 +5,7 @@ package tui
 import (
 	"context"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 // WatchTerminal is a no-op on platforms without SIGHUP (e.g. Windows), where the 'R'

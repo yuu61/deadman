@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 
 	"github.com/yuu61/deadman/internal/domain/monitor"
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -16,11 +16,11 @@ import (
 // A full history at one level should fit in one pty read rather than thousands
 // of bytes of repeated SGR. Check the glyphs and width at every color depth too.
 func TestLongResultBarOutput(t *testing.T) {
-	for _, profile := range []termenv.Profile{termenv.Ascii, termenv.ANSI, termenv.ANSI256, termenv.TrueColor} {
-		t.Run(profile.Name(), func(t *testing.T) {
-			withColor(t, profile, true)
-
-			m := Model{resW: resultHistoryCap, scale: 10}
+	for _, profile := range []colorprofile.Profile{
+		colorprofile.ASCII, colorprofile.ANSI, colorprofile.ANSI256, colorprofile.TrueColor,
+	} {
+		t.Run(profile.String(), func(t *testing.T) {
+			m := withColor(t, Model{resW: resultHistoryCap, scale: 10}, profile, darkBackground)
 
 			var snapshot monitor.Snapshot
 
@@ -48,10 +48,10 @@ func TestLongResultBarOutput(t *testing.T) {
 // Runs must preserve newest-first order, all failure codes, color transitions,
 // clipping and the reset before the following column or erased line remainder.
 func TestResultBarTransitions(t *testing.T) {
-	for _, profile := range []termenv.Profile{termenv.Ascii, termenv.ANSI, termenv.ANSI256, termenv.TrueColor} {
-		t.Run(profile.Name(), func(t *testing.T) {
-			withColor(t, profile, true)
-
+	for _, profile := range []colorprofile.Profile{
+		colorprofile.ASCII, colorprofile.ANSI, colorprofile.ANSI256, colorprofile.TrueColor,
+	} {
+		t.Run(profile.String(), func(t *testing.T) {
 			for _, bar := range []resultbar.Bar{resultbar.BarBlock, resultbar.BarASCII, resultbar.BarDigit} {
 				t.Run(bar.String(), func(t *testing.T) {
 					for _, mode := range []struct {
@@ -74,13 +74,13 @@ func TestResultBarTransitions(t *testing.T) {
 
 func assertResultBarTransitions(
 	t *testing.T,
-	profile termenv.Profile,
+	profile colorprofile.Profile,
 	bar resultbar.Bar,
 	logIdx, level int,
 ) {
 	t.Helper()
 
-	m := Model{resW: 8, scale: 10, bar: bar, logIdx: logIdx}
+	m := withColor(t, Model{resW: 8, scale: 10, bar: bar, logIdx: logIdx}, profile, darkBackground)
 
 	var snapshot monitor.Snapshot
 
@@ -94,19 +94,19 @@ func assertResultBarTransitions(
 
 	out := m.resultBar(snapshot)
 
-	fast := rttStyle(bar, 0).Render(bar.GlyphAt(0))
+	fast := m.rttStyle(bar, 0).Styled(bar.GlyphAt(0))
 
-	tail := fast + rttStyle(bar, level).Render(strings.Repeat(bar.GlyphAt(level), 2))
+	tail := fast + m.rttStyle(bar, level).Styled(strings.Repeat(bar.GlyphAt(level), 2))
 	if level == 0 {
-		tail = rttStyle(bar, 0).Render(strings.Repeat(bar.GlyphAt(0), 3))
+		tail = m.rttStyle(bar, 0).Styled(strings.Repeat(bar.GlyphAt(0), 3))
 	}
 
-	want := fast + styleFail.Render("ts?X") + tail
+	want := fast + m.styleFail.Styled("ts?X") + tail
 	if out != want {
 		t.Errorf("bar = %q, want %q", out, want)
 	}
 
-	if profile != termenv.Ascii && !strings.HasSuffix(out, "\x1b[0m") {
+	if m.colored && !strings.HasSuffix(out, ansi.ResetStyle) {
 		t.Error("bar leaves the terminal style active")
 	}
 }

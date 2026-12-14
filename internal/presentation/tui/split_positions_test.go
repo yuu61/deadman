@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/muesli/termenv"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -100,7 +100,7 @@ func TestGuideCountDoesNotLimitSplitCount(t *testing.T) {
 					}
 				}
 
-				m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+				m, out = drive(t, m, tea.KeyPressMsg{Code: ']', Text: "]"})
 			}
 		})
 	}
@@ -177,8 +177,8 @@ func TestSplitDescriptionsWithoutSplitting(t *testing.T) {
 		}
 	}
 
-	for _, key := range []tea.KeyType{tea.KeyTab, tea.KeyRight, tea.KeyLeft} {
-		_, after := drive(t, m, tea.KeyMsg{Type: key})
+	for _, key := range []rune{tea.KeyTab, tea.KeyRight, tea.KeyLeft} {
+		_, after := drive(t, m, tea.KeyPressMsg{Code: key})
 		if after != out {
 			t.Errorf("unexpected pane selection from %v", key)
 		}
@@ -199,7 +199,7 @@ func TestBareSplitPositionsUseNoDisplayRows(t *testing.T) {
 		t.Fatalf("bare break added an unwanted display row: %q", out)
 	}
 
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'['}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: '[', Text: "["})
 	if m.effectiveCols() != 1 || len(strings.Split(out, "\n")) != m.fixedHeaderLines()+2 {
 		t.Fatalf("reducing split did not restore a continuous list: %q", out)
 	}
@@ -213,19 +213,19 @@ func TestSplitPositionsUseSharedScrollAndColumnKeys(t *testing.T) {
 		t.Fatalf("incorrect initial scroll window: %q", out)
 	}
 
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyEnd})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: tea.KeyEnd})
 	if !strings.Contains(out, "[3-4/4]") || !strings.Contains(out, "server") ||
 		strings.Contains(out, "uplink") {
 		t.Fatalf("scroll did not reach the end of the stacked columns: %q", out)
 	}
 
-	m, _ = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+	m, _ = drive(t, m, tea.KeyPressMsg{Code: ']', Text: "]"})
 	if m.effectiveCols() != 3 {
 		t.Fatalf("increasing split did not use three columns: %d", m.effectiveCols())
 	}
 
 	// Four columns divide LAN, so the list fits and the shared scroll returns to the top.
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: ']', Text: "]"})
 	if m.effectiveCols() != 4 || m.scrollTop != 0 || !strings.Contains(out, "server") ||
 		!strings.Contains(out, "switch-1") {
 		t.Fatalf("increasing split did not use four columns and clamp shared scroll: %q", out)
@@ -321,7 +321,7 @@ func TestSplitPositionsFollowGrowingStatWidths(t *testing.T) {
 	}
 
 	// Resetting the statistics restores the original width and two-column placement.
-	m, out = drive(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m, out = drive(t, m, tea.KeyPressMsg{Code: 'r', Text: "r"})
 	if m.effectiveCols() != 2 || strings.Count(out, "HOSTNAME") != 2 ||
 		!strings.Contains(out, "server") {
 		t.Fatalf("reset did not restore both columns: %q", out)
@@ -329,8 +329,6 @@ func TestSplitPositionsFollowGrowingStatWidths(t *testing.T) {
 }
 
 func TestSplitPositionsFitSmallScreens(t *testing.T) {
-	withColor(t, termenv.TrueColor, true)
-
 	for _, specs := range [][]config.Line{
 		positionedSpecs(),
 		{config.ColumnBreak{}},
@@ -338,6 +336,7 @@ func TestSplitPositionsFitSmallScreens(t *testing.T) {
 		{config.ColumnBreak{Label: "\u4f1a\u5834 LAN"}, config.Blank{}},
 	} {
 		m := newModel(t, specs, testOptions{Cols: 2})
+		m = withColor(t, m, colorprofile.TrueColor, darkBackground)
 
 		for _, width := range []int{1, 20, 200, 600} {
 			for _, height := range []int{1, 5, 6, 7, 8, 20} {

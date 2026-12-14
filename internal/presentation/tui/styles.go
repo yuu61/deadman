@@ -1,8 +1,11 @@
 package tui
 
 import (
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
+	"image/color"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yuu61/deadman/internal/presentation/palette"
 	"github.com/yuu61/deadman/internal/presentation/resultbar"
@@ -41,76 +44,115 @@ const (
 // spinnerChars is the wheel shown in the title bar in async mode.
 const spinnerChars = `|/-\`
 
-var (
-	styleBold = lipgloss.NewStyle().Bold(true)
-	styleDown = lipgloss.NewStyle().Foreground(lipgloss.Color("1")) // red: warning lines.
-	// styleFail draws failed probes (X/t/s/?) as white on a red fill, which no ramp level
-	// has.
-	styleFail = failStyle()
+// background is the terminal's background as the palette needs it: dark or light. A
+// terminal that does not answer the query counts as dark.
+type background uint8
+
+const (
+	darkBackground background = iota
+	lightBackground
 )
 
-// markRecentFail underlines the name of a target that answers again but still shows a
-// failure in its RESULT bar: milder than the bold of a target not answering, and, like
-// bold, the same at every color depth, background and color vision. It is a termenv
-// style at lipgloss's color profile rather than a lipgloss style, which would wrap every
-// rune of an underlined string in its own escape; NO_COLOR still drops it like the rest.
-func markRecentFail(s string) string {
-	return lipgloss.ColorProfile().String().Underline().Styled(s)
+// look is how the screen is styled on this terminal: the styles for its color profile and
+// background, both as Bubble Tea reports them (see handleColorProfile). The zero look
+// styles nothing, which is how a frame is drawn before the profile is known; the
+// renderer is therefore never left to down-convert a color the palette did not choose.
+//
+// The styles are bare SGR (ansi.Style) rather than lipgloss styles. Every styled string
+// is a single line, where a lipgloss style adds nothing but weight: it takes hundreds of
+// bytes in every copy of the model, and it underlines each grapheme in its own escape.
+type look struct {
+	profile colorprofile.Profile // Unknown until Bubble Tea reports it.
+	bg      background
+
+	// colored reports whether the profile draws color. Without it the RESULT bar's
+	// styles would all be plain, so plainResultBar skips them.
+	colored bool
+
+	styleBold ansi.Style
+	styleDown ansi.Style // red: warning lines.
+	// styleFail draws failed probes (X/t/s/?) as white on a red fill, which no ramp level
+	// has.
+	styleFail ansi.Style
+	// styleMark underlines the name of a target that answers again but still shows a
+	// failure in its RESULT bar: milder than the bold of a target not answering, and,
+	// like bold, the same at every color depth, background and color vision.
+	styleMark ansi.Style
+	// rttStyles holds the RESULT bar's per-level styles, colored safe → caution →
+	// warning by palette.Ramp. They are keyed by level count, so block and ascii, which
+	// share their thresholds, also share their colors ('b' between them recolors
+	// nothing).
+	rttStyles map[int][]ansi.Style
 }
 
-func failStyle() lipgloss.Style {
+// newLook builds the styles for profile p on background bg.
+//
+// The colors are chosen here for p's color depth, each one a palette color the renderer
+// sends as is: left to the renderer, a 24-bit color would be converted to the nearest
+// entry, which may fail the palette's contrast or take a color the theme redefines.
+// Without color (NO_COLOR: the Ascii profile) the screen keeps its bold and underline,
+// which are not color; with no terminal (NoTTY) it is unstyled, as the renderer would
+// make it anyway.
+func newLook(p colorprofile.Profile, bg background) look {
+	out := look{profile: p, bg: bg}
+	if p < colorprofile.ASCII {
+		return out
+	}
+
+	out.styleBold = ansi.Style{}.Bold()
+	out.styleMark = ansi.Style{}.Underline(true)
+
+	if p < colorprofile.ANSI {
+		return out
+	}
+
+	pick := func(c palette.Adaptive) color.Color {
+		depth := c.Dark
+		if bg == lightBackground {
+			depth = c.Light
+		}
+
+		return lipgloss.Complete(p)(
+			lipgloss.Color(depth.ANSI),
+			lipgloss.Color(depth.ANSI256),
+			lipgloss.Color(depth.TrueColor),
+		)
+	}
+
 	f := palette.Failure()
 
-	return lipgloss.NewStyle().Foreground(f.Fg).Background(f.Bg)
-}
-
-// rttStyles holds the RESULT bar's per-level styles, colored safe → caution → warning
-// by palette.Ramp. They are keyed by level count, so block and ascii, which share
-// their thresholds, also share their colors ('b' between them recolors nothing).
-var rttStyles = buildRTTStyles()
-
-func buildRTTStyles() map[int][]lipgloss.Style {
-	out := map[int][]lipgloss.Style{}
+	out.colored = true
+	out.styleDown = ansi.Style{}.ForegroundColor(lipgloss.Red)
+	out.styleFail = ansi.Style{}.ForegroundColor(pick(f.Fg)).BackgroundColor(pick(f.Bg))
+	out.rttStyles = map[int][]ansi.Style{}
 
 	for _, name := range resultbar.BarNames() {
 		bar, _ := resultbar.ParseBar(name)
 
 		n := bar.Levels()
-		if _, ok := out[n]; ok {
+		if _, ok := out.rttStyles[n]; ok {
 			continue
 		}
 
-		styles := make([]lipgloss.Style, n)
+		styles := make([]ansi.Style, n)
 		for i, c := range palette.Ramp(n) {
-			styles[i] = lipgloss.NewStyle().Foreground(c)
+			styles[i] = ansi.Style{}.ForegroundColor(pick(c))
 		}
 
-		out[n] = styles
+		out.rttStyles[n] = styles
 	}
 
 	return out
 }
 
 // rttStyle returns the style for a success at level (resultbar.Level) on bar, clamping
-// the level like Bar.GlyphAt so a stale index can never panic the render.
-func rttStyle(bar resultbar.Bar, level int) lipgloss.Style {
-	styles := rttStyles[bar.Levels()]
-
-	return styles[min(max(level, 0), len(styles)-1)]
-}
-
-// DetectBackground settles whether the terminal background is dark, which picks the RTT
-// ramp's dark or light variant. Call it before the Bubble Tea program starts: lipgloss
-// otherwise asks the terminal (OSC 11) at the first render, even with color off, and
-// the reply would race Bubble Tea's key reader and could be read as keystrokes. lipgloss
-// caches the answer, and a terminal that does not answer counts as dark. With no color
-// to draw (NO_COLOR, or not a terminal) it records "dark" without asking.
-func DetectBackground() {
-	if lipgloss.ColorProfile() == termenv.Ascii {
-		lipgloss.SetHasDarkBackground(true)
-
-		return
+// the level like Bar.GlyphAt so a stale index can never panic the render. A look without
+// color has no level styles and returns the plain style.
+func (l *look) rttStyle(bar resultbar.Bar, level int) ansi.Style {
+	styles := l.rttStyles[bar.Levels()]
+	if len(styles) == 0 {
+		return ansi.Style{}
 	}
 
-	lipgloss.HasDarkBackground()
+	return styles[min(max(level, 0), len(styles)-1)]
 }

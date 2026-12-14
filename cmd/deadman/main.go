@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/application/monitoring"
@@ -364,11 +364,9 @@ func run(m tui.Model) error {
 // runWithOptions accepts program options for a controlled input/output surface.
 func runWithOptions(parent context.Context, m tui.Model, options ...tea.ProgramOption) error {
 	defer m.Close()
-	// Ask the terminal for its background now, while nothing else reads stdin.
-	tui.DetectBackground()
 
 	ctx, cancel := context.WithCancel(parent)
-	options = append([]tea.ProgramOption{tea.WithAltScreen(), tea.WithContext(ctx)}, options...)
+	options = append([]tea.ProgramOption{tea.WithContext(ctx)}, options...)
 	p := tea.NewProgram(m, options...)
 	done := tui.WatchTerminal(ctx, p)
 

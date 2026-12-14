@@ -7,8 +7,8 @@
 // even. Color is never the only cue: the glyph already encodes the level, and a failure
 // is a filled cell, which no level is.
 //
-// Every color is given for each terminal color depth and background
-// (lipgloss.CompleteAdaptiveColor) rather than left to lipgloss's down-conversion:
+// Every color is given for each terminal color depth and background (Adaptive) rather
+// than left to the renderer's down-conversion:
 //   - 24-bit: the color itself on a dark background. On a light one it is darkened, the
 //     slower the level the darker: from the WCAG 2 non-text contrast of 3:1 against
 //     white at the fastest level to the text contrast of 4.5:1 at the slowest.
@@ -24,8 +24,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-
-	"github.com/charmbracelet/lipgloss"
 )
 
 // vec is a color as three components: linear-light sRGB, Oklab (L, a, b) or LMS.
@@ -148,10 +146,20 @@ const (
 // cubeLevels are the channel values of the xterm-256 color cube.
 var cubeLevels = [cubeSide]int{0x00, 0x5F, 0x87, 0xAF, 0xD7, 0xFF}
 
-// Cell is how a RESULT-bar cell is drawn: its glyph's color and the fill behind it. A
-// fill left empty keeps the terminal's background.
+// Color is one color at each terminal color depth: TrueColor as "#RRGGBB", ANSI256 as an
+// xterm-256 index and ANSI as one of the 16 system colors, both in decimal.
+type Color struct {
+	TrueColor, ANSI256, ANSI string
+}
+
+// Adaptive is a color for a dark and for a light terminal background.
+type Adaptive struct {
+	Dark, Light Color
+}
+
+// Cell is how a RESULT-bar cell is drawn: its glyph's color and the fill behind it.
 type Cell struct {
-	Fg, Bg lipgloss.CompleteAdaptiveColor
+	Fg, Bg Adaptive
 }
 
 // Failure returns how a failed probe (X/t/s/?) is drawn: a white glyph on a red fill at
@@ -159,27 +167,27 @@ type Cell struct {
 func Failure() Cell {
 	fill := capLuminance(failureRed, maxLumTextOnLight)
 
-	glyph := lipgloss.CompleteColor{
+	glyph := Color{
 		TrueColor: white.hex(),
 		ANSI256:   strconv.Itoa(white256),
 		ANSI:      failureANSIGlyph,
 	}
-	bg := lipgloss.CompleteColor{
+	bg := Color{
 		TrueColor: fill.hex(),
 		ANSI256:   strconv.Itoa(nearest256(fill, underWhiteText)),
 		ANSI:      failureANSIFill,
 	}
 
 	return Cell{
-		Fg: lipgloss.CompleteAdaptiveColor{Dark: glyph, Light: glyph},
-		Bg: lipgloss.CompleteAdaptiveColor{Dark: bg, Light: bg},
+		Fg: Adaptive{Dark: glyph, Light: glyph},
+		Bg: Adaptive{Dark: bg, Light: bg},
 	}
 }
 
 // Ramp returns the color of each of levels bar levels, from safe (level 0) to warning
 // (level levels-1). A single level gets the safe color.
-func Ramp(levels int) []lipgloss.CompleteAdaptiveColor {
-	out := make([]lipgloss.CompleteAdaptiveColor, max(levels, 0))
+func Ramp(levels int) []Adaptive {
+	out := make([]Adaptive, max(levels, 0))
 	for i := range out {
 		t := 0.0
 		if levels > 1 {
@@ -196,18 +204,18 @@ func Ramp(levels int) []lipgloss.CompleteAdaptiveColor {
 // background. The 16-color stand-in goes by position alone, as if the anchors were
 // evenly spaced: the fast and the slow quarter take the safe and the warning stand-in,
 // the middle half the caution one.
-func swatch(t float64) lipgloss.CompleteAdaptiveColor {
+func swatch(t float64) Adaptive {
 	near := anchors[int(math.Round(t*float64(len(anchors)-1)))]
 	dark := rampAt(t)
 	light := capLuminance(dark, lightCap(t))
 
-	return lipgloss.CompleteAdaptiveColor{
-		Dark: lipgloss.CompleteColor{
+	return Adaptive{
+		Dark: Color{
 			TrueColor: dark.hex(),
 			ANSI256:   strconv.Itoa(nearest256(dark, readableOnDark)),
 			ANSI:      near.ansiDark,
 		},
-		Light: lipgloss.CompleteColor{
+		Light: Color{
 			TrueColor: light.hex(),
 			ANSI256:   strconv.Itoa(nearest256(light, readableOnLight)),
 			ANSI:      near.ansiLight,

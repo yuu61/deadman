@@ -3,18 +3,15 @@ package tui
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
-
 	"github.com/yuu61/deadman/internal/domain/monitor"
 	"github.com/yuu61/deadman/internal/presentation/resultbar"
 )
 
 // resultBar styles adjacent cells of the same level together. Styling every cell
-// separately repeats the color and reset escapes hundreds of times per row; a
-// console can display intermediate frames as that output arrives in pty chunks.
-// Runs retain each result's glyph, including the distinct failure codes, and end
-// with a reset so a red failure background cannot leak into the next column.
+// separately would repeat the color and reset escapes hundreds of times per row, for
+// the renderer to parse back into cells on every frame. Runs retain each result's
+// glyph, including the distinct failure codes, and end with a reset so a red failure
+// background cannot leak into the next column.
 func (m Model) resultBar(snapshot monitor.Snapshot) string {
 	lnBase := m.logFactor().LnBase
 
@@ -23,7 +20,7 @@ func (m Model) resultBar(snapshot monitor.Snapshot) string {
 		return ""
 	}
 
-	if lipgloss.ColorProfile() == termenv.Ascii {
+	if !m.colored {
 		return m.plainResultBar(snapshot, n, lnBase)
 	}
 
@@ -46,12 +43,12 @@ func (m Model) resultBar(snapshot monitor.Snapshot) string {
 			i++
 		}
 
-		style := styleFail
+		style := m.styleFail
 		if level != resultbar.NoLevel {
-			style = rttStyle(m.bar, level)
+			style = m.rttStyle(m.bar, level)
 		}
 
-		out.WriteString(style.Render(run.String()))
+		out.WriteString(style.Styled(run.String()))
 	}
 
 	return out.String()
