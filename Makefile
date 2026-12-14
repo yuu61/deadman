@@ -1,7 +1,7 @@
 # deadman の開発用 Makefile。`make` でターゲットの一覧を出す。
 
 # `make tools` で入れる golangci-lint の版。.golangci.yml はこの版に合わせて書いている。
-GOLANGCI_VERSION ?= v2.14.0
+GOLANGCI_VERSION ?= v2.15.0
 
 # macOS では GNU tar を `make package TAR=gtar` で指定できる。
 # ZIP は Info-ZIP が環境変数 ZIP を既定オプションとして読むため、別名にする。
