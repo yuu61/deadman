@@ -73,9 +73,9 @@ func New(session *monitoring.Session, loaded monitoring.Loaded, opts Options) Mo
 	prefs, flagWarns := resolveDisplay(opts.Display, loaded.Display, opts.BlockGlyphsOK)
 
 	m := Model{
-		link:        link{session: session},
+		session:     session,
 		viewPrefs:   prefs,
-		indicator:   indicator{async: session.Async()},
+		async:       session.Async(),
 		opts:        opts,
 		hostInfo:    formatHostInfo(opts.Hostname, opts.HostAddress),
 		flagWarns:   flagWarns,

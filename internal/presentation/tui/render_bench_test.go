@@ -26,8 +26,8 @@ func BenchmarkResultBar(b *testing.B) {
 					withColor(b, profile, true)
 
 					m := Model{
-						layout:    layout{resW: resultHistoryCap},
-						viewPrefs: viewPrefs{scale: 10, logIdx: logIdx},
+						resW:  resultHistoryCap,
+						scale: 10, logIdx: logIdx,
 					}
 					snapshot := benchmarkHistory(failureEvery)
 
@@ -49,8 +49,8 @@ func BenchmarkView(b *testing.B) {
 			withColor(b, profile, true)
 
 			m := Model{
-				layout:    layout{width: 200, height: 40},
-				viewPrefs: viewPrefs{scale: 10, cols: 1},
+				width: 200, height: 40,
+				scale: 10, cols: 1,
 			}
 
 			plan, err := probe.Compile(probe.Spec{Addr: "192.0.2.1", Params: probe.Direct{}})
@@ -83,8 +83,8 @@ func BenchmarkPaneView(b *testing.B) {
 		for _, pane := range []bool{false, true} {
 			b.Run(fmt.Sprintf("rows=%d/pane=%v", count, pane), func(b *testing.B) {
 				m := Model{
-					layout:    layout{width: 180, height: 40},
-					viewPrefs: viewPrefs{scale: 1, cols: 1},
+					width: 180, height: 40,
+					scale: 1, cols: 1,
 				}
 
 				for index := range count {

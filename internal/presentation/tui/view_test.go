@@ -116,7 +116,7 @@ func TestViewRendersTargetsAndSeparator(t *testing.T) {
 }
 
 func TestSeparatorCellWidth(t *testing.T) {
-	m := Model{layout: layout{hostW: 9}}
+	m := Model{hostW: 9}
 
 	for _, c := range []struct {
 		label, want string

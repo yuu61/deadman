@@ -28,7 +28,7 @@ cd deadman-v0.10.0-linux-amd64
 ./deadman deadman.conf
 ```
 
-ソースからビルドする場合は Go 1.26 以上が必要です。
+ソースからビルドする場合は Go 1.27 以上が必要です。
 
 ```sh
 git clone https://github.com/yuu61/deadman
