@@ -394,7 +394,7 @@ func execute(
 	args, err := parseArgs(argv)
 	if errors.Is(err, flag.ErrHelp) {
 		// -h/--help asked for the text, so it is the output, and success: on standard
-		// output, as GNU tools and most CLIs print a requested help.
+		// output, as the GNU Coding Standards ask of --help.
 		_, err = os.Stdout.WriteString(helpText())
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
