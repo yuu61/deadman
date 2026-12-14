@@ -443,7 +443,7 @@ func runMonitoring(
 	m := tui.New(session, loaded, tui.Options{
 		Hostname:    host.Name,
 		HostAddress: host.Address,
-		Version:     version,
+		Version:     displayVersion(),
 		Blink:       args.Blink,
 		Display:     args.Display,
 		// Bubble Tea draws on stdout, so that is the terminal whose font auto inspects.

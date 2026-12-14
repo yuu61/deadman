@@ -12,9 +12,9 @@ import (
 const (
 	titleProgName = "Dead Man"
 
-	// defaultVersion labels the build when no version was injected via -ldflags (e.g. a
-	// `go install`/`go run` build). Release builds set Options.Version from the Makefile
-	// (git describe), which titleLine renders instead.
+	// defaultVersion labels the build when Options.Version is empty. cmd/deadman always
+	// passes one (the -ldflags version, the module version the go command recorded, or
+	// "dev"), so this only covers an Options built without it.
 	defaultVersion = "dev"
 
 	arrow = " > "

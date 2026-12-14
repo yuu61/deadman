@@ -57,6 +57,7 @@ type testOptions struct {
 	Columns     map[string]bool
 	Hostname    string
 	HostAddress string
+	Version     string // build version; "" = "dev".
 }
 
 // options is the Options cmd/deadman would pass for o.
@@ -64,6 +65,7 @@ func (o testOptions) options() Options {
 	return Options{
 		Hostname:    o.Hostname,
 		HostAddress: o.HostAddress,
+		Version:     o.Version,
 		Blink:       o.Blink,
 		Display: Flags{
 			Scale:    o.Scale,
