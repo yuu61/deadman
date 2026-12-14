@@ -19,16 +19,29 @@ jobs:
       (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
+      contents: read
+      pull-requests: read
+      issues: read
       id-token: write
       actions: read # Required for Claude to read CI results on PRs
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
+
+      # Claude の設定とレビューの手順は既定のブランチから読む。プルリクのブランチにないときも、
+      # プルリクで変えたときも、マージ済みのものを使う。
+      - name: Fetch Claude config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/.claude"
+          for file in settings.json review.md; do
+            gh api "repos/$REPO/contents/.github/.claude/$file?ref=$REF" -H "Accept: application/vnd.github.raw" > "$RUNNER_TEMP/.claude/$file"
+          done
 
       - name: Run Claude Code
         id: claude
@@ -40,13 +53,13 @@ jobs:
           additional_permissions: |
             actions: read
 
-          claude_args: '--model claude-opus-4-8'
-
-          # Optional: Give a custom prompt to Claude. If this is not specified, Claude will perform the instructions specified in the comment that tagged it.
-          # prompt: 'Update the pull request description to include a summary of changes.'
-
-          # Optional: Add claude_args to customize behavior and configuration
-          # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
-          # or https://code.claude.com/docs/en/cli-reference for available options
-          # claude_args: '--allowed-tools Bash(gh pr *)'
-
+          # Claude Code の設定は claude-code-review.yml と同じファイルで揃える。
+          settings: ${{ runner.temp }}/.claude/settings.json
+          # claude-code-review.yml と同じ引数にする。
+          # settings をファイルで渡すと auto モードが既定にならないため明示し、ツールの可否は安全性の判定に任せる。
+          # inline コメントの MCP は --allowedTools に名前があるときだけ起動する。
+          # レビューの手順は system prompt に足して出力を揃える。prompt を渡すと agent モードになり、コメントの指示が使われない。
+          claude_args: |
+            --permission-mode auto
+            --allowedTools "mcp__github_inline_comment__create_inline_comment"
+            --append-system-prompt-file ${{ runner.temp }}/.claude/review.md
