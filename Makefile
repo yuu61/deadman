@@ -16,7 +16,9 @@ BUILDFLAGS := -trimpath -ldflags '-s -w -X main.version=$(VERSION)'
 PLATFORMS       := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 CROSS_PLATFORMS := linux/386 linux/arm darwin/arm64 freebsd/amd64 windows/amd64
 
-# アーカイブを決定的にするため、中身の時刻をコミット時刻にそろえる。
+# アーカイブを決定的にするため、中身の時刻をコミット時刻にそろえ、項目を名前順に並べる
+# (tar は --sort=name、zip は find の結果を sort して渡す。ディレクトリの読み順に依らない)。
+# zip に渡す一覧は、find と sort の失敗をそれぞれ検査してから作る (パイプラインでは最後の終了状態しか見えない)。
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --pretty=%ct)
 
 .DEFAULT_GOAL := help
@@ -91,11 +93,13 @@ package: ## リリース用のアーカイブと SHA256SUMS を dist/ に作る 
 		mkdir -p dist/$$name; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(BUILDFLAGS) -o dist/$$name/ ./cmd/deadman; \
 		cp deadman.conf LICENSE dist/$$name/; \
+		cp -R docs dist/$$name/; \
 		sed '/](img\//d' README.md > dist/$$name/README.md; \
 		chmod -R u=rwX,go=rX dist/$$name; \
-		TZ=UTC touch -t "$$touch_time" dist/$$name dist/$$name/*; \
+		TZ=UTC find dist/$$name -exec touch -t "$$touch_time" {} +; \
 		if [ $$os = windows ]; then \
-			(cd dist && ZIP= ZIPOPT= TZ=UTC $(ZIP_BIN) -qrX "$$name.zip" "$$name"); \
+			(cd dist && entries=$$(find "$$name") && entries=$$(printf '%s\n' "$$entries" | LC_ALL=C sort) && \
+				printf '%s\n' "$$entries" | ZIP= ZIPOPT= TZ=UTC $(ZIP_BIN) -qX "$$name.zip" -@); \
 			set -- "$$@" "$$name.zip"; \
 		else \
 			$(TAR) --sort=name --owner=0 --group=0 --numeric-owner \
