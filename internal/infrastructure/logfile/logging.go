@@ -107,6 +107,12 @@ func (s *logStore) write(reading monitor.Reading, now time.Time) error {
 		return written // A write already started: replay could duplicate a committed line.
 	}
 
+	// A file the configured directory still holds failed to open or lock: only this row
+	// is failing, so what the index says of every row stays true.
+	if s.holdsConfiguredDir() {
+		return err
+	}
+
 	// A directory can disappear during a write. Retry the whole reading so the
 	// replacement gets its index entry as well as its result log.
 	closeErr := s.close()
@@ -161,10 +167,7 @@ func indexField(s string) string {
 // whether rotation has replaced it.
 func (s *logStore) open() error {
 	if s.root != nil {
-		current, err := os.Stat(s.dir)
-
-		held, rootErr := s.root.Stat(".")
-		if err == nil && rootErr == nil && os.SameFile(current, held) {
+		if s.holdsConfiguredDir() {
 			return nil
 		}
 
@@ -192,6 +195,23 @@ func (s *logStore) open() error {
 	s.root, s.lock = root, lock
 
 	return nil
+}
+
+// holdsConfiguredDir reports whether the store holds a directory open and the configured
+// path still refers to it.
+func (s *logStore) holdsConfiguredDir() bool {
+	if s.root == nil {
+		return false
+	}
+
+	current, err := os.Stat(s.dir)
+	if err != nil {
+		return false
+	}
+
+	held, err := s.root.Stat(".")
+
+	return err == nil && os.SameFile(current, held)
 }
 
 // openLogRoot retains a directory without blocking Windows removal or rotation.
