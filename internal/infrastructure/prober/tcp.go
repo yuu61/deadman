@@ -51,8 +51,8 @@ func (p *tcpPinger) Send(ctx context.Context) probe.Result {
 	return tcpDialResult(err, rtt)
 }
 
-// DNS failures are handled before dialing. Only a TCP timeout counts as loss;
-// cancellation and local socket/routing failures did not observe the target.
+// DNS failures are handled before dialing. Cancellation and local socket failures did
+// not observe the target.
 // ECONNREFUSED alone cannot distinguish a TCP RST from ICMP port-unreachable or
 // local rejection, so a refusal is unavailable rather than evidence of a response.
 func tcpDialResult(err error, rtt float64) probe.Result {
@@ -64,11 +64,24 @@ func tcpDialResult(err error, rtt float64) probe.Result {
 		return probe.UnavailableResult()
 	}
 
-	var netErr net.Error
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errTCPTimeout) ||
-		(errors.As(err, &netErr) && netErr.Timeout()) {
+	if tcpUnanswered(err) {
 		return probe.FailedResult()
 	}
 
 	return probe.UnavailableResult()
+}
+
+// tcpUnanswered reports a connection the target left unanswered, which counts as loss as
+// it does for the other methods: a timeout, or the network's notice that the host cannot
+// be reached (a neighbor that never answered ARP/NDP, a router's host unreachable or
+// administratively prohibited). A live host rejecting with icmp-host-prohibited is the
+// same errno, and counts as loss like one that drops the SYN. ENETUNREACH is not here:
+// this host's own missing route returns it too, so a router's net unreachable cannot be
+// told from a local failure.
+func tcpUnanswered(err error) bool {
+	var netErr net.Error
+
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errTCPTimeout) ||
+		errors.Is(err, errTCPHostUnreach) || errors.Is(err, errTCPHostDown) ||
+		(errors.As(err, &netErr) && netErr.Timeout())
 }

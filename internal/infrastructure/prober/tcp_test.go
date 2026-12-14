@@ -25,9 +25,13 @@ func TestTCPDialResults(t *testing.T) {
 		// RST, ICMP port-unreachable and local rejection can share this errno.
 		{"ambiguous_refusal", os.NewSyscallError("connect", errTCPRefused), probe.Unavailable},
 		{"socket_timeout", os.NewSyscallError("connect", errTCPTimeout), probe.Failed},
+		// A neighbor that never answered, or a router's host unreachable.
+		{"host_unreachable", os.NewSyscallError("connect", errTCPHostUnreach), probe.Failed},
+		{"host_down", os.NewSyscallError("connect", errTCPHostDown), probe.Failed},
 		{"deadline", context.DeadlineExceeded, probe.Failed},
 		{"cancel", context.Canceled, probe.Unavailable},
-		{"no_route", errors.New("network unreachable"), probe.Unavailable},
+		// This host's missing route and a router's net unreachable share this errno.
+		{"no_route", os.NewSyscallError("connect", errTCPNetUnreach), probe.Unavailable},
 		{"socket_error", errors.New("too many open files"), probe.Unavailable},
 	} {
 		t.Run(c.name, func(t *testing.T) {
