@@ -8,6 +8,8 @@
 package prober
 
 import (
+	"net"
+	"net/netip"
 	"os"
 	"runtime"
 	"testing"
@@ -83,12 +85,28 @@ func TestQUICReachableIPv6(t *testing.T) {
 	t.Logf("IPv6 literal dial: rtt=%.3fms", res.RTT)
 }
 
-// TestQUICUnreachable dials a TEST-NET-1 (RFC 5737) address that speaks no QUIC and
-// expects a timeout failure bounded by quicTimeout — not a hang and not a success.
+// TestQUICUnreachable dials a peer that never answers and expects target loss at
+// quicTimeout — not a hang, not a success and not an unknown result. The peer is a UDP
+// socket on this host that nobody reads: an address outside it could be refused by the
+// local route, which is rightly unknown.
 func TestQUICUnreachable(t *testing.T) {
-	p, err := New(
-		compiled(t, probe.Spec{Addr: "192.0.2.1", Params: probe.QUIC{}}), "row#1",
-	)
+	var lc net.ListenConfig
+
+	silent, err := lc.ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { discard(silent.Close()) }()
+
+	addr, err := netip.ParseAddrPort(silent.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := New(compiled(t, probe.Spec{
+		Addr: addr.Addr().String(), Params: probe.QUIC{Port: probe.PortNumber(int(addr.Port()))},
+	}), "row#1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,11 +115,11 @@ func TestQUICUnreachable(t *testing.T) {
 	res := p.Send(t.Context())
 	elapsed := time.Since(start)
 
-	if res.IsSuccess() {
-		t.Fatalf("unreachable TEST-NET address reported up: %+v", res)
+	if res.Code != probe.Failed {
+		t.Fatalf("silent peer = %+v after %v, want loss", res, elapsed)
 	}
 
-	t.Logf("unreachable failed as expected in %v (code=%d)", elapsed, res.Code)
+	t.Logf("unreachable failed as expected in %v", elapsed)
 
 	if elapsed > quicTimeout+2*time.Second {
 		t.Errorf("probe overran its timeout: %v (quicTimeout=%v)", elapsed, quicTimeout)
