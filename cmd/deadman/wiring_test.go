@@ -78,7 +78,9 @@ func TestNewServiceWiresRealAdapters(t *testing.T) {
 	}
 
 	out := session.Update(mustEvent(t, session.Reload()), time.Now())
-	if out.Reload == nil || !out.Reload.Applied {
+
+	applied, ok := out.Reload.(monitoring.ReloadApplied)
+	if !ok {
 		t.Fatalf("reload of the edited file = %+v, want it applied", out.Reload)
 	}
 
@@ -88,8 +90,8 @@ func TestNewServiceWiresRealAdapters(t *testing.T) {
 		t.Errorf("reloaded rows = %+v, want the ssh-relay target h", rows)
 	}
 
-	if v, set := out.Reload.Display.Columns["MIN"]; !set || v {
-		t.Errorf("reloaded Columns = %v, want MIN=off from the file", out.Reload.Display.Columns)
+	if v, set := applied.Display.Columns["MIN"]; !set || v {
+		t.Errorf("reloaded Columns = %v, want MIN=off from the file", applied.Display.Columns)
 	}
 
 	err = os.Remove(path)
@@ -98,12 +100,8 @@ func TestNewServiceWiresRealAdapters(t *testing.T) {
 	}
 
 	out = session.Update(mustEvent(t, session.Reload()), time.Now())
-	if out.Reload == nil || out.Reload.Applied || len(out.Reload.Warnings) != 1 {
-		t.Fatalf("reload of a missing file = %+v, want a 'reload failed' warning", out.Reload)
-	}
-
-	if _, ok := out.Reload.Warnings[0].(monitoring.ReloadFailed); !ok {
-		t.Errorf("reload of a missing file = %+v, want a 'reload failed' warning", out.Reload)
+	if _, ok = out.Reload.(monitoring.ReloadFailed); !ok {
+		t.Errorf("reload of a missing file = %+v, want a failure", out.Reload)
 	}
 }
 

@@ -49,9 +49,19 @@ func buildFailedLine(n int) string {
 		"in RESULT; fix the config and reload (R)"
 }
 
+// reloadFailedLine words a reload whose config could not be read.
+func reloadFailedLine(reason string) string { return "reload failed: " + reason }
+
 // overflowLine words n warnings the header has no room for.
 func overflowLine(n int) string {
 	return fmt.Sprintf("... and %d more warnings; a taller terminal shows them", n)
+}
+
+// firstWarningLine words the only line of a header that has room for no other. The number
+// leads, since a warning can be wider than the terminal, which clips its end, and is short,
+// so that a narrow one still shows what the warning is about.
+func firstWarningLine(warnings []string) string {
+	return fmt.Sprintf("1/%d: %s", len(warnings), warnings[0])
 }
 
 // logDroppedLine words the result lines the log has dropped.
@@ -88,8 +98,6 @@ func formatDiagnostic(d monitoring.Diagnostic) []string {
 		return probeWarningLines(d)
 	case monitoring.TargetBuildFailed:
 		return []string{buildFailedLine(1)}
-	case monitoring.ReloadFailed:
-		return []string{"reload failed: " + d.Reason}
 	default:
 		return []string{"unknown monitoring diagnostic"}
 	}

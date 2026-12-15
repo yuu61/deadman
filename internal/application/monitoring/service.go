@@ -55,23 +55,31 @@ func (s *Service) Open(ctx context.Context, async bool) (*Session, Loaded, error
 	return session, loaded, nil
 }
 
+// rereadConfig is a config read again for a reload: the fresh rows for the session to
+// take, their table, and what the frontend needs from the read.
+type rereadConfig struct {
+	rows   *preparedRows
+	lines  []Line
+	loaded Loaded
+}
+
 // reread reads the config again and builds fresh rows from it, owned by ctx until a
 // session takes them. It never reads the live targets, so it may run off the state
-// owner while monitoring continues. rows is nil when the config cannot be read; loaded
-// then carries only a ReloadFailed diagnostic.
-func (s *Service) reread(ctx context.Context) (*preparedRows, []Line, Loaded) {
+// owner while monitoring continues. err is the read error, or that of a ctx that ended
+// first; nothing was built then.
+func (s *Service) reread(ctx context.Context) (rereadConfig, error) {
 	cfg, err := s.ports.LoadConfig(ctx)
-	if err != nil {
-		return nil, nil, Loaded{Warnings: []Diagnostic{ReloadFailed{Reason: err.Error()}}}
+	if err == nil {
+		err = ctx.Err()
 	}
 
-	if ctx.Err() != nil {
-		return nil, nil, Loaded{}
+	if err != nil {
+		return rereadConfig{}, err
 	}
 
 	rows, lines, loaded := s.build(cfg)
 
-	return prepareRows(ctx, rows), lines, loaded
+	return rereadConfig{rows: prepareRows(ctx, rows), lines: lines, loaded: loaded}, nil
 }
 
 // build turns a config read into fresh monitored rows, table layout and metadata. The

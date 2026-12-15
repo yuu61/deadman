@@ -270,11 +270,16 @@ const nonWarnLines = 5
 
 // headerWarnings is the warnings as the header shows them. They may take at most half of
 // the rows the other header lines leave, so no number of them can push the targets off
-// the screen; past that, the last line shown says how many more there are.
+// the screen; past that, the last line shown says how many more there are. A single line
+// has no last one to spare, so it carries the first warning and the number together.
 func (m Model) headerWarnings() []string {
 	limit := max((m.height-nonWarnLines)/2, 1)
 	if m.height <= 0 || len(m.warnings) <= limit {
 		return m.warnings
+	}
+
+	if limit == 1 {
+		return []string{firstWarningLine(m.warnings)}
 	}
 
 	shown := slices.Clone(m.warnings[:limit-1])

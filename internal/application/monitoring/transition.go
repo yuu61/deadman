@@ -6,7 +6,7 @@ import (
 )
 
 // What a session reports to its frontend besides its table: what a config read loaded
-// (Service.Open, and a ReloadOutcome), and what applying an event did (Session.Update).
+// (Service.Open, and a ReloadApplied), and what applying an event did (Session.Update).
 
 // Loaded contains display directives and warnings from a config read. The session owns
 // the table lines and supplies their detached snapshots through Table.
@@ -20,13 +20,13 @@ type Loaded struct {
 // frontend's call. Inflight comes whole when a round starts or a reload is applied; after
 // that, a Recorded row is no longer in flight.
 type Transition struct {
-	Tasks          []Task         // work to run off the owner; feed each result back to Update.
-	Recorded       *Recorded      // the row whose statistics changed, if one did.
-	Probing        *int           // the row about to be probed, if one is.
-	Inflight       []bool         // per table line, whether it is being probed; nil = unchanged.
-	Reload         *ReloadOutcome // the latest reload request finished, if it did.
-	RoundStarted   bool           // a new pass over the targets began.
-	RoundCompleted bool           // every probe of the current pass has reported.
+	Tasks          []Task        // work to run off the owner; feed each result back to Update.
+	Recorded       *Recorded     // the row whose statistics changed, if one did.
+	Probing        *int          // the row about to be probed, if one is.
+	Inflight       []bool        // per table line, whether it is being probed; nil = unchanged.
+	Reload         ReloadOutcome // how the latest reload request finished, if it did.
+	RoundStarted   bool          // a new pass over the targets began.
+	RoundCompleted bool          // every probe of the current pass has reported.
 	// LogDropped is how many result lines the log has dropped over the session, reported
 	// when the Recorded result was one of them; 0 when it was logged (or not logging).
 	LogDropped int
@@ -44,15 +44,23 @@ type Recorded struct {
 	Reading monitor.Reading
 }
 
-// ReloadOutcome is the result of the latest reload request. A superseded request, or
-// one finishing after Close, produces none: its adapters are released instead.
-type ReloadOutcome struct {
-	// Loaded holds the reread config's display directives and warnings. A failed read
-	// carries only its ReloadFailed warning, and the current rows stay monitored.
-	Loaded
+// ReloadOutcome is the result of the latest reload request: ReloadApplied or
+// ReloadFailed. A superseded request, or one finishing as the session closes, produces
+// none: its adapters are released instead.
+//
+//sumtype:decl
+type ReloadOutcome interface{ reloadOutcome() }
 
-	// Applied reports that the reread rows replaced the monitored ones: every live
-	// target with an unchanged identity kept its statistics, and the next generation's
-	// first round is among the Transition's Tasks. Read Table again.
-	Applied bool
-}
+// ReloadApplied is a reload whose rows replaced the monitored ones: every live target
+// with an unchanged identity kept its statistics, and the next generation's first round
+// is among the Transition's Tasks. Read Table again. Loaded holds the reread config's
+// display directives and warnings.
+type ReloadApplied struct{ Loaded }
+
+// ReloadFailed is a reload whose config could not be read: the current rows stay
+// monitored, and what was reported about their config still holds. Reason is the read
+// error as written.
+type ReloadFailed struct{ Reason string }
+
+func (ReloadApplied) reloadOutcome() {}
+func (ReloadFailed) reloadOutcome()  {}

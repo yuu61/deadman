@@ -206,9 +206,8 @@ func TestSessionReloadCancelsProbeAndRejectsOldResults(t *testing.T) {
 	}
 
 	oldGen := s.gen.id
-	if out := reload(s); out.Reload == nil || !out.Reload.Applied {
-		t.Fatalf("reload outcome = %+v, want it applied", out.Reload)
-	}
+
+	applied(t, reload(s))
 
 	if receiveReported(t, done) {
 		t.Fatal("canceled probe reported its result")
@@ -277,9 +276,7 @@ func TestSessionAppliesOnlyTheLatestReload(t *testing.T) {
 
 	awaitClose(t, built[0])
 
-	if out := s.Update(latest, time.Now()); out.Reload == nil || !out.Reload.Applied {
-		t.Fatalf("the latest reload was not applied: %+v", out.Reload)
-	}
+	applied(t, s.Update(latest, time.Now()))
 
 	if out := s.Update(latest, time.Now()); out.Reload != nil || len(built[1].closed) != 0 {
 		t.Fatal("a reload result delivered twice was applied or released again")
@@ -334,9 +331,7 @@ func TestSupersededReloadCancelsConfigRead(t *testing.T) {
 		t.Fatal("canceled reload reported its result")
 	}
 
-	if out := s.Update(mustEvent(t, second), time.Now()); out.Reload == nil || !out.Reload.Applied {
-		t.Fatal("replacement reload was not applied")
-	}
+	applied(t, s.Update(mustEvent(t, second), time.Now()))
 }
 
 // An event is matched to its target by generation and row: one of another generation, for

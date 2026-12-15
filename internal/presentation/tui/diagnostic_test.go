@@ -55,17 +55,15 @@ func TestICMPRemediesMatchPlatformAndCapability(t *testing.T) {
 func TestDiagnosticDetailsAndOrder(t *testing.T) {
 	lines := diagnosticLines([]monitoring.Diagnostic{
 		monitoring.TargetBuildFailed{Name: "bad", Addr: "192.0.2.1", Reason: "missing community"},
-		monitoring.ReloadFailed{Reason: "missing.conf"},
 		monitoring.StrictRPFilter{},
 		monitoring.SNMPDeprecated{Targets: []string{"agent-a", "agent-b"}},
 		monitoring.TargetBuildFailed{Name: "worse", Addr: "192.0.2.2", Reason: "no relay"},
 	})
-	if len(lines) != 4 ||
+	if len(lines) != 3 ||
 		!strings.HasPrefix(lines[0], "2 targets could not be built") ||
-		lines[1] != "reload failed: missing.conf" ||
-		!strings.HasPrefix(lines[2], "rp_filter is strict") ||
-		!strings.HasPrefix(lines[3], "probe=snmp is deprecated") ||
-		!strings.HasSuffix(lines[3], ": agent-a, agent-b") {
+		!strings.HasPrefix(lines[1], "rp_filter is strict") ||
+		!strings.HasPrefix(lines[2], "probe=snmp is deprecated") ||
+		!strings.HasSuffix(lines[2], ": agent-a, agent-b") {
 		t.Fatalf("diagnostic details or order lost: %q", lines)
 	}
 }
@@ -78,14 +76,23 @@ func TestHeaderTextHasNoAmbiguousWidth(t *testing.T) {
 		monitoring.UnterminatedQuote{Name: "a"},
 		monitoring.DroppedTokens{Name: "a", Addr: "192.0.2.1", Tokens: []string{"x"}},
 		monitoring.TargetBuildFailed{Name: "a", Addr: "192.0.2.1", Reason: "r"},
-		monitoring.ReloadFailed{Reason: "r"},
 		monitoring.DirectICMPUnavailable{Platform: probe.OSLinux},
 		monitoring.NexthopICMPUnavailable{Platform: probe.OSLinux},
 		monitoring.StrictRPFilter{},
 		monitoring.SNMPDeprecated{Targets: []string{"a"}},
 	})
-	lines = append(lines, Model{}.keysLine(), scaleFlagWarning(-1), colsFlagWarning(0),
-		logDroppedLine(3), overflowLine(2))
+	lines = append(
+		lines,
+		Model{}.keysLine(),
+		scaleFlagWarning(-1),
+		colsFlagWarning(0),
+		reloadFailedLine(
+			"r",
+		),
+		logDroppedLine(3),
+		overflowLine(2),
+		firstWarningLine([]string{"a", "b"}),
+	)
 
 	for _, line := range lines {
 		for _, r := range line {

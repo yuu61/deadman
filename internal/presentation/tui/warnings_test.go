@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,22 @@ import (
 	"github.com/yuu61/deadman/internal/application/monitoring"
 	"github.com/yuu61/deadman/internal/domain/monitor"
 )
+
+// A header with room for one line shows the first warning and how many there are, rather
+// than the number alone.
+func TestHeaderWithOneWarningLineShowsTheFirst(t *testing.T) {
+	m := sizedModel(t, 3, testOptions{Scale: 10}, 160, nonWarnLines+3)
+
+	for _, c := range []struct{ warnings, want []string }{
+		{[]string{"first"}, []string{"first"}},
+		{[]string{"first", "second", "third"}, []string{"1/3: first"}},
+	} {
+		m.warnings = c.warnings
+		if got := m.headerWarnings(); !slices.Equal(got, c.want) {
+			t.Errorf("header of %q = %q, want %q", c.warnings, got, c.want)
+		}
+	}
+}
 
 // However many warnings a config raises, they take at most half of the rows the other
 // header lines leave, and the last line shown says how many more there are, so the

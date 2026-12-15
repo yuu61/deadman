@@ -33,7 +33,7 @@ func sleep(ctx context.Context, d time.Duration) bool {
 // reload, logging each recorded result (log may be nil), and waiting between probes and
 // rounds (nil waits in real time).
 type sessionPorts struct {
-	reread func(context.Context) (*preparedRows, []Line, Loaded)
+	reread func(context.Context) (rereadConfig, error)
 	log    ResultLog
 	wait   Wait
 }
@@ -167,14 +167,16 @@ func (s *Session) Reload() Task {
 		}
 
 		// The rows follow ctx: a reload canceled from here on releases them by itself.
-		rows, lines, loaded := reread(ctx)
-		s.work.prepared(rows)
+		fresh, err := reread(ctx)
+		if err == nil {
+			s.work.prepared(fresh.rows)
+		}
 
 		if ctx.Err() != nil {
 			return nil, false
 		}
 
-		return reloadDone{id: id, rows: rows, lines: lines, loaded: loaded}, true
+		return reloadDone{id: id, reread: fresh, err: err}, true
 	})
 }
 
@@ -238,38 +240,44 @@ func (s *Session) tableInflight() []bool {
 	return states
 }
 
-// finishReload applies the latest reload's rows, or discards a superseded or late one.
+// finishReload applies the latest reload's rows or reports why its config could not be
+// read. A superseded or late reload is discarded without a report.
 // The live targets are read only here, on the owner, so the results that arrived while
 // the reload was being prepared are carried over too.
 func (s *Session) finishReload(done reloadDone) Transition {
 	var out Transition
 
 	if !s.work.begin(s.parent) {
-		done.rows.discard()
+		done.reread.rows.discard()
 
 		return out
 	}
 	defer s.work.wg.Done()
 
 	if done.id != s.reloadID || done.id == s.answered || s.parent.Err() != nil {
-		done.rows.discard()
+		done.reread.rows.discard()
 
 		return out
 	}
 
 	s.answered = done.id
-	out.Reload = &ReloadOutcome{Loaded: done.loaded}
 
-	rows, ok := done.rows.take()
-	if !ok {
+	if done.err != nil {
+		out.Reload = ReloadFailed{Reason: done.err.Error()}
+
 		return out
+	}
+
+	rows, ok := done.reread.rows.take()
+	if !ok {
+		return out // the session is closing, which released the rows.
 	}
 
 	carry(rows, s.gen.rows)
 	s.gen.cancel()
-	s.gen = newGeneration(s.parent, &s.work, s.gen.id+1, rows, done.lines)
+	s.gen = newGeneration(s.parent, &s.work, s.gen.id+1, rows, done.reread.lines)
 
-	out.Reload.Applied = true
+	out.Reload = ReloadApplied{Loaded: done.reread.loaded}
 	out.Tasks = []Task{s.Start()}
 	out.Inflight = s.tableInflight()
 

@@ -48,7 +48,7 @@ func prepareRows(ctx context.Context, rows []entry) *preparedRows {
 }
 
 // discard releases the adapters unless take already transferred them or another discard
-// is releasing them. It is safe on a nil receiver (a reload whose read failed).
+// is releasing them. It is safe on a nil receiver: a reload whose read failed has no rows.
 func (p *preparedRows) discard() {
 	if p == nil {
 		return
@@ -73,10 +73,6 @@ func (p *preparedRows) discard() {
 // take transfers the rows to the caller, unless they were discarded or their context
 // has ended.
 func (p *preparedRows) take() ([]entry, bool) {
-	if p == nil {
-		return nil, false
-	}
-
 	p.mu.Lock()
 	defer p.mu.Unlock()
 

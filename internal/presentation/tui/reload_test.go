@@ -2,13 +2,17 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/application/monitoring"
@@ -347,33 +351,126 @@ func TestSpinnerStepsPerRound(t *testing.T) {
 	}
 }
 
-// A reload that fails still replaces the header warnings, and so the header's height:
-// the layout (the columns the height fits, the result bar's width, the scroll position)
-// must follow it, as a resize or an applied reload does.
+// A failed reload adds a header line, and the next applied one takes it away: the layout
+// (the columns the height fits, the result bar's width, the scroll position) must follow
+// either, as it does a resize.
 func TestFailedReloadRecomputesTheLayout(t *testing.T) {
-	// Thirteen rows under a tall header overflow three columns of four rows, so the list
-	// scrolls, here to its end; with the header shrunk to one warning they all fit.
+	// Twenty-one rows just fit three columns of seven, so one header line more makes the
+	// list scroll.
 	opts := testOptions{
 		Scale:   10,
 		Cols:    3,
 		Columns: map[string]bool{"MIN": false, "MAX": false, "VIA": false},
 	}
-	m := sizedModel(t, 13, opts, 320, 12)
-	m.configWarns = append(m.configWarns, "w1", "w2", "w3", "w4")
 
-	m = m.composeWarnings().recalcWidths().clampScroll().scroll("G")
-	if vp := m.scrollMetrics(); !vp.active || m.scrollTop == 0 {
-		t.Fatalf("staged viewport %+v top=%d, want a list scrolled to its end", vp, m.scrollTop)
+	m := sizedModel(t, 21, opts, 320, 12)
+	if vp := m.scrollMetrics(); vp.active || vp.cols != 3 {
+		t.Fatalf("staged viewport %+v, want three columns that fit", vp)
 	}
 
-	m = m.showReload(monitoring.ReloadOutcome{
-		Warnings: []monitoring.Diagnostic{monitoring.ReloadFailed{Reason: "gone"}},
-	})
+	m = m.showReload(monitoring.ReloadFailed{Reason: "gone"})
 
-	want := m.recalcWidths().clampScroll()
-	if m.resW != want.resW || m.scrollTop != want.scrollTop ||
-		m.effectiveCols() != want.effectiveCols() || m.scrollTop != 0 {
-		t.Fatalf("after a failed reload resW=%d top=%d cols=%d, want %d %d %d",
-			m.resW, m.scrollTop, m.effectiveCols(), want.resW, want.scrollTop, want.effectiveCols())
+	vp := m.scrollMetrics()
+	if want := m.recalcWidths(); !vp.active || m.resW != want.resW {
+		t.Fatalf("after a failed reload viewport=%+v resW=%d, want a scrolling list and %d",
+			vp, m.resW, want.resW)
 	}
+
+	m, _ = drive(t, m.scroll("G"), reloadMsg{})
+	if vp = m.scrollMetrics(); vp.active || m.scrollTop != 0 {
+		t.Fatalf("after an applied reload viewport=%+v top=%d, want the whole list",
+			vp, m.scrollTop)
+	}
+}
+
+// A reload that cannot read the config goes on with the rows it has, so the warnings
+// about them still hold: the failure adds its line to them rather than replacing them.
+// The next applied reload takes the failure away.
+func TestFailedReloadKeepsTheConfigWarnings(t *testing.T) {
+	lines := []config.Line{
+		config.Target{Name: "h", Addr: "192.0.2.1"},
+		config.Malformed{Name: "bad", Addr: "192.0.2.2", Problem: "no relay"},
+	}
+	src := sourceOf(lines, testOptions{})
+	m := openModel(t, testService(stubHost{noDirectICMP: true}, src), testOptions{})
+	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 160, Height: 30})
+
+	standing := slices.Clone(m.warnings)
+	if len(standing) != 3 {
+		t.Fatalf(
+			"warnings = %q, want the ICMP diagnosis, its remedy and the build failure",
+			standing,
+		)
+	}
+
+	// Failing again replaces the failure's line; it does not pile up.
+	for _, reason := range []string{"gone", "denied"} {
+		src.err = errors.New(reason)
+
+		var view string
+
+		m, view = drive(t, m, reloadMsg{})
+
+		want := append([]string{reloadFailedLine(reason)}, standing...)
+		if !slices.Equal(m.warnings, want) {
+			t.Fatalf("warnings after a failed reload = %q, want %q", m.warnings, want)
+		}
+
+		if !strings.Contains(view, "setcap") || !strings.Contains(view, reloadFailedLine(reason)) {
+			t.Fatalf("view lacks the remedy or the failure:\n%s", view)
+		}
+	}
+
+	src.err = nil
+
+	m, _ = drive(t, m, reloadMsg{})
+	if !slices.Equal(m.warnings, standing) {
+		t.Fatalf("warnings after an applied reload = %q, want %q", m.warnings, standing)
+	}
+
+	// The file no longer has the row that did not build, so neither do the warnings.
+	src.cfg.Lines = lines[:1]
+
+	m, _ = drive(t, m, reloadMsg{})
+	if want := standing[:2]; !slices.Equal(m.warnings, want) {
+		t.Fatalf("warnings after the row was fixed = %q, want %q", m.warnings, want)
+	}
+}
+
+// The failure answers the operator's key press, so a header too short for every warning
+// still shows it, whatever the flags and the config have to say.
+func TestFailedReloadIsShownOnAShortTerminal(t *testing.T) {
+	// Up to eight rows leave the warnings a single line.
+	for height := nonWarnLines + 1; height <= 12; height++ {
+		m := sizedModel(t, 3, testOptions{Scale: 10}, 160, height)
+		m.flagWarns = []string{"flag 0", "flag 1"}
+
+		for i := range 10 {
+			m.configWarns = append(m.configWarns, fmt.Sprintf("warning %d", i))
+		}
+
+		m = m.showReload(monitoring.ReloadFailed{Reason: "gone"})
+		if view := m.screen(); !strings.Contains(view, reloadFailedLine("gone")) {
+			t.Errorf("height %d: view lacks the failure:\n%s", height, view)
+		}
+	}
+}
+
+// The terminal clips a warning that is wider than it, so the number beside the only one
+// shown leaves room for what it says.
+func TestFailedReloadIsShownOnASmallTerminal(t *testing.T) {
+	const width = 20
+
+	m := sizedModel(t, 3, testOptions{Scale: 10}, width, nonWarnLines+3)
+	m.configWarns = []string{"warning"}
+
+	m = m.showReload(monitoring.ReloadFailed{Reason: "gone"})
+
+	for line := range strings.Lines(m.screen()) {
+		if strings.Contains(ansi.Truncate(line, width, ""), "reload failed") {
+			return
+		}
+	}
+
+	t.Errorf("the first %d columns lack the failure:\n%s", width, m.screen())
 }
