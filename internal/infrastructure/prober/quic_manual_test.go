@@ -84,7 +84,7 @@ func TestQUICReachableIPv6(t *testing.T) {
 }
 
 // TestQUICUnreachable dials a TEST-NET-1 (RFC 5737) address that speaks no QUIC and
-// expects a timeout failure bounded by quicTimeout — not a hang and not a success.
+// expects target loss at quicTimeout — not a hang, not a success and not an unknown result.
 func TestQUICUnreachable(t *testing.T) {
 	p, err := New(
 		compiled(t, probe.Spec{Addr: "192.0.2.1", Params: probe.QUIC{}}), "row#1",
@@ -97,11 +97,11 @@ func TestQUICUnreachable(t *testing.T) {
 	res := p.Send(t.Context())
 	elapsed := time.Since(start)
 
-	if res.IsSuccess() {
-		t.Fatalf("unreachable TEST-NET address reported up: %+v", res)
+	if res.Code != probe.Failed {
+		t.Fatalf("unreachable TEST-NET address = %+v after %v, want loss", res, elapsed)
 	}
 
-	t.Logf("unreachable failed as expected in %v (code=%d)", elapsed, res.Code)
+	t.Logf("unreachable failed as expected in %v", elapsed)
 
 	if elapsed > quicTimeout+2*time.Second {
 		t.Errorf("probe overran its timeout: %v (quicTimeout=%v)", elapsed, quicTimeout)

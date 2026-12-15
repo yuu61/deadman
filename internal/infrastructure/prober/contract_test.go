@@ -32,9 +32,13 @@ func TestQUICErrorsDoNotInventPacketLoss(t *testing.T) {
 		}
 	}
 
-	for _, err := range []error{&quic.HandshakeTimeoutError{}, context.DeadlineExceeded} {
-		if got := quicFailure(err); got.Code != probe.Failed {
-			t.Errorf("timeout: %+v", got)
+	for _, err := range []error{
+		&quic.HandshakeTimeoutError{},
+		&quic.IdleTimeoutError{},
+		context.DeadlineExceeded,
+	} {
+		if got := quicFailure(fmt.Errorf("dial: %w", err)); got.Code != probe.Failed {
+			t.Errorf("%T: %+v, want loss", err, got)
 		}
 	}
 }

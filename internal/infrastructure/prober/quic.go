@@ -3,7 +3,6 @@ package prober
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -27,6 +26,7 @@ type quicPinger struct {
 	port      string            // dial port, validated at construction.
 	network   string            // LookupNetIP network: "ip4"/"ip6" pins resolve_family, "ip" = either.
 	tlsConfig *tls.Config
+	config    *quic.Config
 }
 
 func newQUICPinger(dest probe.Destination, params probe.QUIC) (probe.Pinger, error) {
@@ -55,6 +55,9 @@ func newQUICPinger(dest probe.Destination, params probe.QUIC) (probe.Pinger, err
 		port:      params.Port.String(),
 		network:   network,
 		tlsConfig: tlsConfig,
+		// quic-go gives up on a silent peer by itself, after 5 seconds unless told
+		// otherwise. Past the probe's own timeout, that leaves the context to end the dial.
+		config: &quic.Config{HandshakeIdleTimeout: 2 * quicTimeout},
 	}, nil
 }
 
@@ -71,10 +74,10 @@ func (p *quicPinger) Send(ctx context.Context) probe.Result {
 	}
 
 	// DialAddr blocks until the 1-RTT handshake completes; ctx cancellation aborts the
-	// dial. A nil quic.Config leaves the context as the single timeout authority.
+	// dial, and p.config keeps quic-go's own timeouts from firing before it.
 	start := time.Now()
 
-	conn, err := quic.DialAddr(ctx, addr, p.tlsConfig, nil)
+	conn, err := quic.DialAddr(ctx, addr, p.tlsConfig, p.config)
 	if err != nil {
 		return quicFailure(err)
 	}
@@ -97,11 +100,11 @@ func (p *quicPinger) resolveAddr(ctx context.Context) (string, error) {
 	return resolveProbeAddress(ctx, p.dest, p.port, p.network)
 }
 
-// quicFailure treats the handshake or dial deadline as an observed lack of response.
-// Socket, TLS, protocol and local setup errors do not establish target loss.
+// quicFailure treats a timeout as an observed lack of response, whichever timer ran out:
+// the dial's context, or one of quic-go's own. Cancellation and socket, TLS, protocol and
+// local setup errors do not establish target loss.
 func quicFailure(err error) probe.Result {
-	var timeout *quic.HandshakeTimeoutError
-	if errors.As(err, &timeout) || errors.Is(err, context.DeadlineExceeded) {
+	if isTimeout(err) {
 		return probe.FailedResult()
 	}
 

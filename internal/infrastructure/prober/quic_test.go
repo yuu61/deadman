@@ -131,6 +131,11 @@ func TestNewQUICPinger(t *testing.T) {
 			if p.tlsConfig.ServerName != c.wantSNI {
 				t.Errorf("ServerName = %q, want %q", p.tlsConfig.ServerName, c.wantSNI)
 			}
+
+			// quic-go must not give up on a silent peer before the probe does.
+			if idle := p.config.HandshakeIdleTimeout; idle <= quicTimeout {
+				t.Errorf("HandshakeIdleTimeout = %v, want more than %v", idle, quicTimeout)
+			}
 		})
 	}
 }
