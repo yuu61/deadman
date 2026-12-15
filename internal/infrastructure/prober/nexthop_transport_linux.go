@@ -121,7 +121,7 @@ func (afpacketTransport) resolveGateway(
 		func(ctx context.Context) (net.HardwareAddr, neighState, error) {
 			return neighLookup(ctx, iface.Index, nexthop)
 		},
-		func(ctx context.Context) { kickNeighbor(ctx, iface, nexthop) },
+		func(ctx context.Context) error { return kickNeighbor(ctx, iface, nexthop) },
 	)
 	if err != nil {
 		return nil, fmt.Errorf("nexthop: %s on %s: %w", nexthop, iface.Name, err)
@@ -133,11 +133,12 @@ func (afpacketTransport) resolveGateway(
 // resolveNeighbor waits for revalidation within both the parent's lifetime and
 // the neighbor budget. Lookup errors observed no gateway and must not count as loss. A
 // lookup the budget cuts off once the gateway was asked is the gateway's silence, not such
-// an error; one cut off before that is, since nothing was asked yet.
+// an error; one cut off before that is, since nothing was asked yet. Nor was anything
+// asked when the kick failed: without an entry to fall back on, its error is the outcome.
 func resolveNeighbor(
 	parent context.Context,
 	lookup func(context.Context) (net.HardwareAddr, neighState, error),
-	kick func(context.Context),
+	kick func(context.Context) error,
 ) (net.HardwareAddr, error) {
 	ctx, cancel := context.WithTimeout(parent, neighborResolveTimeout)
 	defer cancel()
@@ -151,7 +152,7 @@ func resolveNeighbor(
 		return mac, err
 	}
 
-	kick(ctx)
+	kickErr := kick(ctx)
 
 	ticker := time.NewTicker(neighborPollInterval)
 	defer ticker.Stop()
@@ -159,7 +160,7 @@ func resolveNeighbor(
 	for {
 		select {
 		case <-ctx.Done():
-			return neighborFallback(parent, mac, state)
+			return neighborFallback(parent, mac, state, kickErr)
 		case <-ticker.C:
 			nextMAC, nextState, lookupErr := lookup(ctx)
 			awaitExpiry(ctx, lookupErr)
@@ -178,11 +179,13 @@ func resolveNeighbor(
 }
 
 // Keep the latest usable MAC while the kernel's NUD revalidation continues,
-// unless the parent canceled the entire probe.
+// unless the parent canceled the entire probe. Without one the gateway did not answer,
+// provided that it was asked (kickErr is nil).
 func neighborFallback(
 	ctx context.Context,
 	mac net.HardwareAddr,
 	state neighState,
+	kickErr error,
 ) (net.HardwareAddr, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -190,6 +193,10 @@ func neighborFallback(
 
 	if state != neighMissing {
 		return mac, nil
+	}
+
+	if kickErr != nil {
+		return nil, kickErr
 	}
 
 	return nil, errGatewayUnresolved
@@ -200,9 +207,10 @@ func neighborFallback(
 // bound to iface (SO_BINDTODEVICE) so the entry lands on the intended egress device —
 // otherwise normal/policy routing could resolve gw on a different interface and the
 // later cache lookup by interface would miss. A link-local gateway also needs the
-// zone on the address, or the dial cannot pick the link. Errors are ignored: the
-// only purpose is the side effect of triggering resolution.
-func kickNeighbor(ctx context.Context, iface *net.Interface, gw net.IP) {
+// zone on the address, or the dial cannot pick the link. The only purpose is the side
+// effect of triggering resolution, so an error means that the gateway was not asked: a
+// firewall on this host that drops the datagram, for one, refuses the write.
+func kickNeighbor(ctx context.Context, iface *net.Interface, gw net.IP) error {
 	ctx, cancel := context.WithTimeout(ctx, neighborPollInterval)
 	defer cancel()
 
@@ -238,7 +246,7 @@ func kickNeighbor(ctx context.Context, iface *net.Interface, gw net.IP) {
 
 	c, err := dialer.DialContext(ctx, "udp", net.JoinHostPort(host, neighborKickPort))
 	if err != nil {
-		return
+		return fmt.Errorf("ask for the neighbor: %w", err)
 	}
 	defer func() { _ = c.Close() }()
 
@@ -246,7 +254,7 @@ func kickNeighbor(ctx context.Context, iface *net.Interface, gw net.IP) {
 
 	err = c.SetWriteDeadline(deadline)
 	if err != nil {
-		return
+		return fmt.Errorf("ask for the neighbor: %w", err)
 	}
 
 	stop := interruptOnDone(ctx, c.SetWriteDeadline)
@@ -254,7 +262,11 @@ func kickNeighbor(ctx context.Context, iface *net.Interface, gw net.IP) {
 
 	// Only the side effect matters: the write makes the kernel resolve the neighbor.
 	_, err = c.Write([]byte{0})
-	discard(err)
+	if err != nil {
+		return fmt.Errorf("ask for the neighbor: %w", err)
+	}
+
+	return nil
 }
 
 // neighState classifies the gateway's neighbor cache entry.

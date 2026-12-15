@@ -199,10 +199,12 @@ func TestResolveNeighborCancellation(t *testing.T) {
 	_, err := resolveNeighbor(
 		ctx,
 		func(context.Context) (net.HardwareAddr, neighState, error) { return nil, neighMissing, nil },
-		func(context.Context) {
+		func(context.Context) error {
 			kicked = true
 
 			cancel()
+
+			return nil
 		},
 	)
 	if !kicked || !errors.Is(err, context.Canceled) || time.Since(start) >= neighborResolveTimeout {
@@ -216,7 +218,7 @@ func TestResolveNeighborFallback(t *testing.T) {
 	for _, state := range []neighState{neighMissing, neighStale, neighReachable} {
 		got, err := resolveNeighbor(t.Context(),
 			func(context.Context) (net.HardwareAddr, neighState, error) { return mac, state, nil },
-			func(context.Context) {},
+			func(context.Context) error { return nil },
 		)
 		if state == neighMissing {
 			if !errors.Is(err, errGatewayUnresolved) {
@@ -246,7 +248,11 @@ func TestResolveNeighborLookupTimeoutIsNotAnError(t *testing.T) {
 
 					return nil, neighMissing, os.ErrDeadlineExceeded
 				},
-				func(context.Context) { kicked = true },
+				func(context.Context) error {
+					kicked = true
+
+					return nil
+				},
 			)
 			if !errors.Is(err, errGatewayUnresolved) {
 				t.Fatalf("silent gateway: error=%v, want unresolved", err)
@@ -289,7 +295,11 @@ func TestResolveNeighborPropagatesLookupError(t *testing.T) {
 
 						return nil, neighMissing, c.fail(ctx)
 					},
-					func(context.Context) { asked = true },
+					func(context.Context) error {
+						asked = true
+
+						return nil
+					},
 				)
 				if !errors.Is(err, c.want) || errors.Is(err, errGatewayUnresolved) {
 					t.Errorf("error = %v, want %v", err, c.want)
@@ -300,5 +310,57 @@ func TestResolveNeighborPropagatesLookupError(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// A gateway that could not be asked was not silent: without an entry to fall back on, the
+// outcome is why it was not asked. An entry the kernel still has serves either way.
+func TestResolveNeighborUnaskedGatewayIsNotSilent(t *testing.T) {
+	mac := net.HardwareAddr{0, 1, 2, 3, 4, 5}
+
+	for _, c := range []struct {
+		name  string
+		state neighState
+		want  error
+	}{
+		{"no entry", neighMissing, unix.EPERM},
+		{"stale entry", neighStale, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				got, err := resolveNeighbor(
+					t.Context(),
+					func(context.Context) (net.HardwareAddr, neighState, error) { return mac, c.state, nil },
+					func(context.Context) error { return unix.EPERM },
+				)
+				if !errors.Is(err, c.want) || errors.Is(err, errGatewayUnresolved) {
+					t.Errorf("error = %v, want %v", err, c.want)
+				}
+
+				if c.want == nil && !bytes.Equal(got, mac) {
+					t.Errorf("MAC = %s, want the stale %s", got, mac)
+				}
+			})
+		})
+	}
+}
+
+// kickNeighbor says whether the datagram left.
+func TestKickNeighborReportsItsFailure(t *testing.T) {
+	gone := &net.Interface{Index: 999999, Name: "deadman-gone0"}
+
+	err := kickNeighbor(t.Context(), gone, net.ParseIP("127.0.0.1"))
+	if err == nil {
+		t.Error("asked out of an interface that does not exist")
+	}
+
+	lo, err := net.InterfaceByName("lo")
+	if err != nil || lo.Flags&net.FlagUp == 0 {
+		t.Skip("no loopback interface that is up")
+	}
+
+	err = kickNeighbor(t.Context(), lo, net.ParseIP("127.0.0.1"))
+	if err != nil {
+		t.Errorf("asking out of %s: %v", lo.Name, err)
 	}
 }
