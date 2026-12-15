@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 )
@@ -46,11 +47,10 @@ func prepareFormatLine(number int, raw string) formatLine {
 		comment: strings.TrimSpace(raw[len(body):]),
 	}
 	// Collapsing Unicode spaces can create a comment marker that was not one
-	// before (e.g. a separator label containing ";　#"). Keep that body intact.
-	if stripComment(line.body) != line.body {
-		line.body = raw[:len(body)]
-
-		return line
+	// before (e.g. a separator label containing ";　#"). Keep that body as written.
+	verbatim := stripComment(line.body) != line.body
+	if verbatim {
+		line.body = verbatimBody(raw[:len(body)])
 	}
 
 	// A literal BOM in the first name must not become a file marker when its
@@ -59,9 +59,22 @@ func prepareFormatLine(number int, raw string) formatLine {
 		line.body = `""` + line.body
 	}
 
-	line.columns = targetColumns(line.body)
+	if !verbatim {
+		line.columns = targetColumns(line.body)
+	}
 
 	return line
+}
+
+// verbatimBody keeps a body as written, except for the whitespace after it: alignLines
+// puts its own space before a comment, and a stray carriage return would join the line
+// ending. Inside an unclosed quote that whitespace is part of the value, and stays.
+func verbatimBody(body string) string {
+	if _, terminated := tokenize(body); !terminated {
+		return body
+	}
+
+	return strings.TrimRightFunc(body, unicode.IsSpace)
 }
 
 // targetColumns splits a normalized target body into its written name, address and
@@ -147,11 +160,13 @@ func (line formatLine) alignedBody(widths [2]int, width *runewidth.Condition) st
 	return output.String()
 }
 
+// formatBody collapses the whitespace outside quotes and copies the rest byte for byte:
+// the file may hold bytes that are not UTF-8, which a rune written back would replace.
 func formatBody(body string) string {
 	var output strings.Builder
 
 	inQuote, space := false, false
-	for _, char := range body {
+	for index, char := range body {
 		if !inQuote && unicode.IsSpace(char) {
 			space = output.Len() > 0
 
@@ -164,7 +179,8 @@ func formatBody(body string) string {
 			space = false
 		}
 
-		output.WriteRune(char)
+		_, size := utf8.DecodeRuneInString(body[index:])
+		output.WriteString(body[index : index+size])
 
 		if char == '"' {
 			inQuote = !inQuote
