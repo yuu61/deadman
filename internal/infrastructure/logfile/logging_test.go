@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -527,6 +528,91 @@ func TestConcurrentStoresKeepWholeRecords(t *testing.T) {
 		if len(line) != 6 {
 			t.Fatalf("interleaved record: %v", line)
 		}
+	}
+}
+
+// failOpens makes the store's first n opens for an append fail with err, and returns the
+// count of the opens it has tried.
+func failOpens(store *logStore, n int, err error) *int {
+	opens := 0
+	openFile := store.openFile
+
+	store.openFile = func(root *os.Root, name string, flag int, perm os.FileMode) (*os.File, error) {
+		opens++
+		if opens <= n {
+			return nil, &fs.PathError{Op: "openat", Path: name, Err: err}
+		}
+
+		return openFile(root, name, flag, perm)
+	}
+
+	return &opens
+}
+
+// macOS can fail an open that creates a file with ENOENT while another instance creates
+// the same file. The open is repeated, and the record is written once.
+func TestLogReopensAFileAnotherWriterIsCreating(t *testing.T) {
+	dir := t.TempDir()
+	store := newLogStore(dir)
+
+	t.Cleanup(func() { closeStore(t, store) })
+
+	failOpens(store, createAttempts-1, syscall.ENOENT)
+
+	target := monitor.NewTarget("host#1", "host", "192.0.2.1")
+
+	err := store.write(target.Consume(probe.SuccessResult(1)), testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if lines := readLogLines(t, dir, logFileName("host#1")); len(lines) != 1 {
+		t.Errorf("log = %v, want one record", lines)
+	}
+
+	assertIndex(t, dir, logFileName("host#1")+"\thost\t192.0.2.1\n")
+}
+
+// Only an open that says the file does not exist is repeated, and only so often: a name
+// that can never be created must not hold up the other rows. The next write tries again.
+func TestLogGivesUpOnAFileItCannotOpen(t *testing.T) {
+	for _, tc := range []struct {
+		err   error
+		opens int
+	}{
+		{syscall.ENOENT, createAttempts},
+		{syscall.EACCES, 1},
+	} {
+		t.Run(tc.err.Error(), func(t *testing.T) {
+			dir := t.TempDir()
+			store := newLogStore(dir)
+
+			t.Cleanup(func() { closeStore(t, store) })
+
+			opens := failOpens(store, tc.opens, tc.err)
+			target := monitor.NewTarget("host#1", "host", "192.0.2.1")
+
+			err := store.write(target.Consume(probe.SuccessResult(1)), testTime)
+			if !errors.Is(err, tc.err) || *opens != tc.opens {
+				t.Fatalf(
+					"write = %v after %d opens, want %v after %d",
+					err,
+					*opens,
+					tc.err,
+					tc.opens,
+				)
+			}
+
+			err = store.write(target.Consume(probe.SuccessResult(2)), testTime)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			lines := readLogLines(t, dir, logFileName("host#1"))
+			if len(lines) != 1 || lines[0][3] != "2.000" {
+				t.Errorf("log after the failed write = %v", lines)
+			}
+		})
 	}
 }
 
