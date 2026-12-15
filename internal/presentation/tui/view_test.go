@@ -2,8 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -814,7 +816,7 @@ func TestReloadPreservesScaleAndPrecision(t *testing.T) {
 		tea.KeyPressMsg{Code: 'l', Text: "l"},
 	)
 
-	// Reload reparses the file: columns reset to it (MIN hidden), but the live
+	// Reload reparses the file: its edited columns are applied (MIN hidden), but the live
 	// scale/precision/log-factor are preserved (the documented, intentional asymmetry).
 	_, out := drive(t, m, reloadMsg{})
 
@@ -824,7 +826,58 @@ func TestReloadPreservesScaleAndPrecision(t *testing.T) {
 	}
 
 	if strings.Contains(out, "MIN") {
-		t.Errorf("reload should reset columns to the file (MIN hidden)\n---\n%s", out)
+		t.Errorf("reload should apply the columns edited in the file (MIN hidden)\n---\n%s", out)
+	}
+}
+
+// The file sets the columns when its columns directive changes. A reload that leaves the
+// directive as it was — absent, or as written — keeps the columns the keys hid or showed,
+// as it keeps the other preferences with a key. A failed reload changes nothing to compare
+// the next one with.
+func TestReloadKeepsToggledColumnsUnlessTheFileChangesThem(t *testing.T) {
+	lines := []config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}
+	src := sourceOf(lines, testOptions{})
+	m := openModel(t, testService(stubHost{}, src), testOptions{})
+	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+
+	// shown is the columns under test that the header shows after msgs.
+	shown := func(msgs ...tea.Msg) []string {
+		t.Helper()
+
+		var view string
+
+		m, view = drive(t, m, msgs...)
+		header := strings.Fields(lineWith(view, "RESULT"))
+
+		return slices.DeleteFunc([]string{"ADDRESS", "VIA", "MIN"}, func(key string) bool {
+			return !slices.Contains(header, key)
+		})
+	}
+
+	key := func(r rune) tea.Msg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
+	via := map[string]bool{"VIA": false}
+
+	for _, step := range []struct {
+		name    string
+		columns map[string]bool // the columns directives of the file.
+		err     error           // why the file cannot be read.
+		msgs    []tea.Msg
+		want    []string
+	}{
+		{"keys hide ADDRESS and MIN", nil, nil, []tea.Msg{key('a'), key('m')}, []string{"VIA"}},
+		{"no directive", nil, nil, []tea.Msg{reloadMsg{}}, []string{"VIA"}},
+		{"new directive", via, nil, []tea.Msg{reloadMsg{}}, []string{"ADDRESS", "MIN"}},
+		{"keys show VIA and hide ADDRESS", via, nil, []tea.Msg{key('v'), key('a')}, []string{"VIA", "MIN"}},
+		{"same directive", maps.Clone(via), nil, []tea.Msg{reloadMsg{}}, []string{"VIA", "MIN"}},
+		{"unreadable file", nil, errNoConfig, []tea.Msg{reloadMsg{}}, []string{"VIA", "MIN"}},
+		{"same directive after a failure", via, nil, []tea.Msg{reloadMsg{}}, []string{"VIA", "MIN"}},
+		{"directive removed", nil, nil, []tea.Msg{reloadMsg{}}, []string{"ADDRESS", "VIA", "MIN"}},
+	} {
+		src.cfg.Display.Columns, src.err = step.columns, step.err
+
+		if got := shown(step.msgs...); !slices.Equal(got, step.want) {
+			t.Fatalf("%s: columns = %v, want %v", step.name, got, step.want)
+		}
 	}
 }
 
