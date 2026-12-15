@@ -109,23 +109,25 @@ func (w *kernelReplyWaiter) wait(
 	return rtt, true, nil
 }
 
+// awaitExpiry waits for ctx to end when err is a timeout and ctx's deadline has passed, and
+// returns at once otherwise. A socket given the same deadline can time out before the
+// context's own timer fires; only the ended context tells whose deadline it was.
+func awaitExpiry(ctx context.Context, err error) {
+	if deadline, ok := ctx.Deadline(); ok && isTimeout(err) && !time.Now().Before(deadline) {
+		<-ctx.Done()
+	}
+}
+
 // echoReadError treats the probe's response deadline as loss (nil), while preserving
 // caller cancellation and socket failures as unobserved results.
 func echoReadError(ctx context.Context, readErr error) error {
-	timedOut := isTimeout(readErr)
-	if timedOut {
-		if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-			// The socket timer can fire before the context timer. Wait for the
-			// already-expired context to publish whether this was our deadline.
-			<-ctx.Done()
-		}
-	}
+	awaitExpiry(ctx, readErr)
 
 	if ctx.Err() != nil && !errors.Is(context.Cause(ctx), errNexthopTimeout) {
 		return ctx.Err()
 	}
 
-	if timedOut {
+	if isTimeout(readErr) {
 		return nil
 	}
 

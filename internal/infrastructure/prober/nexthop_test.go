@@ -147,6 +147,38 @@ func TestSelectEgressErrors(t *testing.T) {
 	}
 }
 
+// An egress named by source= must be up, as one found by its subnet is. (With addresses
+// on it, TestNexthopDownEgressIsUnknown covers the same on a link of its own.)
+func TestNamedEgressMustBeUp(t *testing.T) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Skip(err)
+	}
+
+	var downs int
+
+	for _, ifi := range ifaces {
+		now, err := net.InterfaceByName(ifi.Name)
+		if err != nil || now.Flags != ifi.Flags {
+			continue // it left or changed since the listing.
+		}
+
+		up := ifi.Flags&net.FlagUp != 0
+		if !up {
+			downs++
+		}
+
+		got, err := namedEgress(ifi.Name)
+		if (err == nil) != up || (up && got.Index != ifi.Index) {
+			t.Errorf("%s (%v): got %+v, %v", ifi.Name, ifi.Flags, got, err)
+		}
+	}
+
+	if downs == 0 {
+		t.Skip("no interface is down")
+	}
+}
+
 func TestNextProbeIDIs16Bit(t *testing.T) {
 	for range 3 {
 		if id := nextProbeID(); id < 0 || id > 0xffff {

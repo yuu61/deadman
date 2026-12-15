@@ -9,8 +9,10 @@ import (
 	"errors"
 	"math"
 	"net"
+	"os"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -223,6 +225,33 @@ func TestResolveNeighborFallback(t *testing.T) {
 		} else if err != nil || !bytes.Equal(got, mac) {
 			t.Fatalf("usable neighbor: MAC=%s error=%v", got, err)
 		}
+	}
+}
+
+// The neighbor socket runs out at the same instant as the context, and either timer can
+// win. A poll cut off by it is the gateway's silence whichever did, not a lookup error.
+func TestResolveNeighborLookupTimeoutIsNotAnError(t *testing.T) {
+	for range 200 {
+		synctest.Test(t, func(t *testing.T) {
+			kicked := false
+
+			_, err := resolveNeighbor(t.Context(),
+				func(ctx context.Context) (net.HardwareAddr, neighState, error) {
+					if !kicked {
+						return nil, neighMissing, nil
+					}
+
+					deadline, _ := ctx.Deadline()
+					<-time.After(time.Until(deadline))
+
+					return nil, neighMissing, os.ErrDeadlineExceeded
+				},
+				func(context.Context) { kicked = true },
+			)
+			if !errors.Is(err, errGatewayUnresolved) {
+				t.Fatalf("silent gateway: error=%v, want unresolved", err)
+			}
+		})
 	}
 }
 

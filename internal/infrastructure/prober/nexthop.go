@@ -426,9 +426,9 @@ func selectEgressV6(
 // egressV6Named resolves the egress from an explicit interface name and picks a
 // scope-matched source on it.
 func egressV6Named(ctx context.Context, name string, dst net.IP) (*net.Interface, net.IP, error) {
-	ifi, err := net.InterfaceByName(name)
+	ifi, err := namedEgress(name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("nexthop: interface %q: %w", name, err)
+		return nil, nil, err
 	}
 
 	src, ok := pickSrcV6(ctx, ifi, dst)
@@ -591,11 +591,28 @@ func srcScopeMatches(ip, target net.IP) bool {
 	}
 }
 
-// egressByName resolves the egress from an explicit interface name.
-func egressByName(name string, nexthop net.IP) (*net.Interface, net.IP, error) {
+// namedEgress is the interface source=IFNAME names. One that is administratively down is
+// refused, as the selection by subnet passes it over: it keeps its IPv4 addresses, so the
+// gateway would look on-link and its silence, which is this host's doing, count as loss.
+// A lost carrier leaves the interface up, and the gateway's silence is then what was seen.
+func namedEgress(name string) (*net.Interface, error) {
 	ifi, err := net.InterfaceByName(name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("nexthop: interface %q: %w", name, err)
+		return nil, fmt.Errorf("nexthop: interface %q: %w", name, err)
+	}
+
+	if ifi.Flags&net.FlagUp == 0 {
+		return nil, fmt.Errorf("nexthop: interface %q is down", name)
+	}
+
+	return ifi, nil
+}
+
+// egressByName resolves the egress from an explicit interface name.
+func egressByName(name string, nexthop net.IP) (*net.Interface, net.IP, error) {
+	ifi, err := namedEgress(name)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	addrs, err := ifi.Addrs()

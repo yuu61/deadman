@@ -131,7 +131,9 @@ func (afpacketTransport) resolveGateway(
 }
 
 // resolveNeighbor waits for revalidation within both the parent's lifetime and
-// the neighbor budget. Lookup errors observed no gateway and must not count as loss.
+// the neighbor budget. Lookup errors observed no gateway and must not count as loss. A
+// lookup the budget cuts off once the gateway was asked is the gateway's silence, not such
+// an error; one cut off before that is, since nothing was asked yet.
 func resolveNeighbor(
 	parent context.Context,
 	lookup func(context.Context) (net.HardwareAddr, neighState, error),
@@ -160,6 +162,8 @@ func resolveNeighbor(
 			return neighborFallback(parent, mac, state)
 		case <-ticker.C:
 			nextMAC, nextState, lookupErr := lookup(ctx)
+			awaitExpiry(ctx, lookupErr)
+
 			if ctx.Err() != nil {
 				continue
 			}
