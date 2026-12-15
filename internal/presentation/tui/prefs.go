@@ -7,7 +7,7 @@ import (
 )
 
 // viewPrefs are the view preferences the keys adjust. Of these a reload reapplies only
-// the configured column visibility (see showReload).
+// the configured column visibility, when the file changed it (see showReload).
 type viewPrefs struct {
 	visible map[string]bool // per-column visibility (config defaults + 'm'/'h'/'a'/'v' toggles).
 

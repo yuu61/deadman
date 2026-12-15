@@ -6,6 +6,7 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -43,13 +44,14 @@ type Model struct {
 
 	opts        Options
 	hostInfo    string
-	flagWarns   []string // warnings about the command-line flags; kept across reloads.
-	configWarns []string // warnings about the config being monitored (e.g. rp_filter).
-	reloadWarns []string // why the latest reload could not read the config; empty once one is applied.
-	logDropped  int      // result lines the log has dropped, as the session last reported.
-	logError    string   // the latest storage failure the log reported; "" while none has.
-	logFailing  bool     // the log is still in that failure (false once it writes again).
-	warnings    []string // header warnings: reloadWarns, flagWarns, configWarns, then the log's.
+	fileColumns map[string]bool // the columns directives of the config being monitored, as written.
+	flagWarns   []string        // warnings about the command-line flags; kept across reloads.
+	configWarns []string        // warnings about the config being monitored (e.g. rp_filter).
+	reloadWarns []string        // why the latest reload could not read the config; empty once one is applied.
+	logDropped  int             // result lines the log has dropped, as the session last reported.
+	logError    string          // the latest storage failure the log reported; "" while none has.
+	logFailing  bool            // the log is still in that failure (false once it writes again).
+	warnings    []string        // header warnings: reloadWarns, flagWarns, configWarns, then the log's.
 }
 
 // link ties the model to monitoring: the session, and the frontend's detached
@@ -82,6 +84,7 @@ func New(session *monitoring.Session, loaded monitoring.Loaded, opts Options) Mo
 		async:       session.Async(),
 		opts:        opts,
 		hostInfo:    formatHostInfo(opts.Hostname, opts.HostAddress),
+		fileColumns: knownColumns(loaded.Display.Columns),
 		flagWarns:   flagWarns,
 		configWarns: diagnosticLines(loaded.Warnings),
 	}
@@ -331,18 +334,23 @@ func (m Model) showLogHealth(err error) Model {
 }
 
 // showReload shows a finished reload. When it was applied, its warnings replace the
-// config ones, and the model takes the new rows' snapshots and the reread column
-// visibility. Automatic separator blanks are already included in the session's table.
-// Interactive display preferences keep their live values (the operator may have
-// changed them with keys). When the config could not be read, the rows and the warnings
-// about them stay, and the failure joins them. The header's height follows the warnings,
-// so the layout is recomputed either way.
+// config ones, and the model takes the new rows' snapshots. Automatic separator blanks
+// are already included in the session's table. Interactive display preferences keep
+// their live values (the operator may have changed them with keys), except that columns
+// directives edited since the last applied read set the column visibility: they are
+// compared as written, not with what the keys made of them. When the config could not be
+// read, the rows and the warnings about them stay, and the failure joins them. The
+// header's height follows the warnings, so the layout is recomputed either way.
 func (m Model) showReload(outcome monitoring.ReloadOutcome) Model {
 	switch r := outcome.(type) {
 	case monitoring.ReloadApplied:
 		m.configWarns, m.reloadWarns = diagnosticLines(r.Warnings), nil
 		m = m.refreshRows()
-		m.visible = buildVisible(r.Display.Columns)
+
+		if columns := knownColumns(r.Display.Columns); !maps.Equal(m.fileColumns, columns) {
+			m.fileColumns = columns
+			m.visible = buildVisible(columns)
+		}
 	case monitoring.ReloadFailed:
 		m.reloadWarns = []string{reloadFailedLine(r.Reason)}
 	default:
