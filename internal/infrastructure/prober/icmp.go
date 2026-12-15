@@ -105,8 +105,8 @@ const probeTokenLen = 8
 // from another deadman watching the same destination. It is not security-sensitive.
 func newProbeToken() []byte {
 	b := make([]byte, probeTokenLen)
-	// crypto/rand.Read does not fail on supported platforms; a zero token still works.
-	_, _ = rand.Read(b)
+	// crypto/rand.Read never returns an error: it fills b entirely or crashes the program.
+	rand.Read(b)
 
 	return b
 }

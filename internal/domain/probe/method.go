@@ -41,6 +41,8 @@ func Methods() []Method {
 	return ms
 }
 
+// String returns the method's name as a probe= value writes it, or method(n) for a value
+// outside the declared methods.
 func (m Method) String() string {
 	if m >= 0 && int(m) < len(methodNames) {
 		return methodNames[m]

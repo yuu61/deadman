@@ -9,7 +9,7 @@ import (
 // The QUIC defaults are the contract's sharp edges: verify defaults OFF (the opposite of
 // routeros), the port defaults to 443, the ALPN to h3, and the SNI falls back to a
 // hostname Addr but not to an IP literal — including a zoned IPv6 literal. probe.Compile
-// fills them in; this is a white-box check that they reach the tls.Config — no network —
+// fills them in; this is a white-box check that they reach the [tls.Config] — no network —
 // so the plan and the probe cannot silently drift.
 func TestNewQUICPinger(t *testing.T) {
 	cases := []struct {

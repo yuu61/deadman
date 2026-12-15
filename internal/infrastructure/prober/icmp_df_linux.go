@@ -172,7 +172,7 @@ func (f icmpFamily) extendedError(message unix.SocketControlMessage) bool {
 		origin = unix.SO_EE_ORIGIN_ICMP
 	}
 
-	if message.Header.Level != int32(level) || message.Header.Type != int32(option) {
+	if int(message.Header.Level) != level || int(message.Header.Type) != option {
 		return false
 	}
 
@@ -183,7 +183,7 @@ func (f icmpFamily) extendedError(message unix.SocketControlMessage) bool {
 	// for the echo, such as an unreachable host, is a target that did not answer, as it is
 	// without df.
 	err := binary.Read(bytes.NewReader(message.Data), binary.NativeEndian, &extended)
-	if err != nil || extended.Errno != uint32(unix.EMSGSIZE) {
+	if err != nil || unix.Errno(extended.Errno) != unix.EMSGSIZE {
 		return false
 	}
 

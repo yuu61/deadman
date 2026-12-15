@@ -215,7 +215,7 @@ func (s *logStore) holdsConfiguredDir() bool {
 }
 
 // openLogRoot retains a directory without blocking Windows removal or rotation.
-// On Windows os.OpenRoot uses a handle without FILE_SHARE_DELETE, while Root.OpenRoot
+// On Windows [os.OpenRoot] uses a handle without FILE_SHARE_DELETE, while Root.OpenRoot
 // permits deletion sharing. Reopen the same directory through the root and close the
 // initial handle before returning the shareable one.
 func openLogRoot(dir string) (*os.Root, error) {

@@ -437,7 +437,7 @@ func TestRecordFoldsAndLogs(t *testing.T) {
 	t.Cleanup(s.Close)
 
 	tg := monitor.NewTarget("host#1", "host", "8.8.8.8")
-	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 
 	s.record(tg, probe.SuccessResult(4), now)
 	s.record(tg, probe.FailedResult(), now)

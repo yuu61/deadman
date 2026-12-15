@@ -59,7 +59,7 @@ func TestQUICReachable(t *testing.T) {
 }
 
 // TestQUICReachableIPv6 confirms the dial works over IPv6. quic-go's DialAddr binds its
-// UDP socket with net.ListenUDP("udp", {IP: net.IPv4zero}); because IPv4zero is the
+// UDP socket with [net.ListenUDP] on [net.IPv4zero]; because IPv4zero is the
 // wildcard, Go opens a dual-stack [::] socket that reaches IPv6 too, so an IPv6 literal
 // (or resolve_family=ipv6) target dials fine. Skips when the host has no IPv6 egress.
 func TestQUICReachableIPv6(t *testing.T) {

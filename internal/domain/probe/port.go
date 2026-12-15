@@ -21,6 +21,7 @@ type Port struct {
 // PortNumber is port n as written.
 func PortNumber(n int) Port { return Port{n: n, set: true} }
 
+// String returns the port number in decimal; an omitted port reads as 0.
 func (p Port) String() string { return strconv.Itoa(p.n) }
 
 // resolve fills an omitted port with def and checks the range. An omitted def means the

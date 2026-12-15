@@ -16,7 +16,7 @@ const quicTimeout = 5 * time.Second
 // quicPinger probes by performing a fresh QUIC (TLS 1.3) handshake on each Send and
 // measuring the dial->handshake-complete wall-clock as the RTT. It is the in-process
 // sibling of the TCP-connect probe: it targets an endpoint known to speak QUIC on a
-// port, not an arbitrary IP. The tls.Config is built once in the constructor (the
+// port, not an arbitrary IP. The [tls.Config] is built once in the constructor (the
 // routeros pattern) from the plan, which fills in the port, ALPN, SNI and verification
 // (off by default, because QUIC probes commonly target endpoints by IP).
 //

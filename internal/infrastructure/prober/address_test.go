@@ -14,7 +14,7 @@ import (
 )
 
 // useProbeDNS answers only on loopback. The tests using it must remain sequential:
-// the adapters resolve through net.DefaultResolver.
+// the adapters resolve through [net.DefaultResolver].
 func useProbeDNS(
 	t *testing.T,
 	addresses []netip.Addr,

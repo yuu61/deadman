@@ -364,7 +364,7 @@ func (c srgb) oklab() vec {
 }
 
 // fromLinear encodes linear-light v to 8-bit sRGB, clipping out-of-gamut components
-// and quantizing each channel with quantize (math.Round or math.Floor).
+// and quantizing each channel with quantize ([math.Round] or [math.Floor]).
 func fromLinear(v vec, quantize func(float64) float64) srgb {
 	var c srgb
 

@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 )
 
-// -h/--help must surface flag.ErrHelp so main can exit 0 (success) rather than the
+// -h/--help must surface [flag.ErrHelp] so main can exit 0 (success) rather than the
 // generic exit-2 error path.
 func TestParseArgsHelp(t *testing.T) {
 	for _, arg := range []string{"-h", "--help"} {
