@@ -30,14 +30,11 @@ import (
 // (listenReplies), so a forced RTT is measured as a direct one is.
 // Next-hop forcing is a Linux-only feature, like the other Linux-bound methods
 // (netns/vrf through `ip`): the AF_PACKET injection it needs has no
-// portable equivalent, so the transport is build-tagged, and elsewhere a forced target
-// is not built: its build error says why. It is not a portability roadmap.
+// portable equivalent, so the transport is build-tagged, and elsewhere New refuses a
+// forced target (unsendableOn): its build error says why. It is not a portability roadmap.
 //
 // Dispatch, egress selection, caching and the resolve→build→send→recv orchestration
 // are family-agnostic and live here. Shared ICMP IDs, tokens and deadlines live in icmp.go.
-
-// errNoTransport is the build error of a forced target where forcing is impossible.
-var errNoTransport = errors.New("next-hop forcing is only supported on Linux")
 
 // errGatewayUnresolved is a gateway whose link-layer address the neighbor cache never
 // learned: it did not answer ARP or NDP, so the forced path is down at its first hop.
@@ -162,9 +159,7 @@ func dstScope(dst net.IP) v6Scope {
 }
 
 // newNexthopPinger builds the forced probe of a compiled plan, whose gateway is an
-// address of the target literal's family (probe.Compile rejects anything else). Where
-// this platform cannot force a next hop the target is not built at all, rather than
-// failing every round.
+// address of the target literal's family (probe.Compile rejects anything else).
 func newNexthopPinger(dest probe.Destination, n probe.Nexthop) (probe.Pinger, error) {
 	transport, err := newLinkTransport()
 	if err != nil {

@@ -30,8 +30,9 @@ func (Host) RPFilterStrict() bool { return rpFilterStrict() }
 func (Host) Platform() probe.OS { return hostOS() }
 
 // hostOS maps this host's GOOS to its canonical `uname -s` name, the platform whose
-// privilege remedies the startup warnings offer (Host.Platform). It never picks a relay's
-// ping command or source flag: those follow the relay's OS in the plan.
+// privilege remedies the startup warnings offer (Host.Platform) and whose limits New
+// judges a plan by (unsendableOn). It never picks a relay's ping command or source flag:
+// those follow the relay's OS in the plan.
 func hostOS() probe.OS {
 	switch runtime.GOOS {
 	case "linux":

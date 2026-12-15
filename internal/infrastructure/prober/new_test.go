@@ -1,7 +1,6 @@
 package prober
 
 import (
-	"errors"
 	"net/netip"
 	"runtime"
 	"slices"
@@ -101,54 +100,89 @@ func compiled(t *testing.T, s probe.Spec) probe.Plan {
 	return plan
 }
 
-// A plan of every method builds through the exhaustive parameter dispatch.
-func TestEveryMethodBuildsItsCompiledParams(t *testing.T) {
-	specs := []probe.Spec{
-		{Addr: "192.0.2.1"},
-		{Addr: "192.0.2.1", Params: probe.TCP{Port: probe.PortNumber(80)}},
+// sendCase is a plan and which OSes cannot send it. It is asked of any OS, so a rule such
+// as "all but Linux" holds for the ones no list names.
+type sendCase struct {
+	name       string
+	spec       probe.Spec
+	unsendable func(probe.OS) bool
+}
+
+func sentEverywhere(probe.OS) bool { return false }
+
+func unsentOffLinux(os probe.OS) bool { return os != probe.OSLinux && os != "android" }
+
+func unsentOnWindows(os probe.OS) bool { return os == probe.OSWindows }
+
+// sendCases has every method, and every option whose support depends on the OS.
+func sendCases() []sendCase {
+	direct := func(d probe.Direct) probe.Spec { return probe.Spec{Addr: "192.0.2.1", Params: d} }
+	with := func(p probe.Params) probe.Spec { return probe.Spec{Addr: "192.0.2.1", Params: p} }
+
+	return []sendCase{
+		{"direct", direct(probe.Direct{}), sentEverywhere},
 		{
-			Addr:   "192.0.2.1",
-			Params: probe.SNMP{Host: "agent", Community: "c"},
-		},
-		{Addr: "192.0.2.1", Params: probe.Netns{Name: "ns"}},
-		{Addr: "192.0.2.1", Params: probe.VRF{Name: "v"}},
-		{
-			Addr:   "192.0.2.1",
-			Params: probe.RouterOS{Host: "r", Username: "u", Password: "p"},
-		},
-		{Addr: "192.0.2.1", Params: probe.QUIC{}},
-		{
-			Addr:   "192.0.2.1",
-			Params: probe.SSH{Host: "jump", OS: probe.OSLinux},
+			"direct size",
+			direct(probe.Direct{Echo: probe.EchoOptions{Size: probe.PayloadBytes(8972)}}),
+			sentEverywhere,
 		},
 		{
-			Addr:   "192.0.2.1",
-			Params: probe.Nexthop{Gateway: netip.MustParseAddr("192.0.2.254")},
+			"direct df",
+			direct(probe.Direct{Echo: probe.EchoOptions{Size: probe.PayloadBytes(8972), DF: true}}),
+			unsentOffLinux,
 		},
+		{
+			"direct source address",
+			direct(probe.Direct{Source: probe.SourceAddr(netip.MustParseAddr("192.0.2.9"))}),
+			sentEverywhere,
+		},
+		{
+			"direct source interface",
+			direct(probe.Direct{Source: probe.SourceInterface("eth1")}),
+			unsentOnWindows,
+		},
+		{
+			"nexthop",
+			with(probe.Nexthop{Gateway: netip.MustParseAddr("192.0.2.254")}),
+			unsentOffLinux,
+		},
+		{"netns", with(probe.Netns{Name: "ns"}), unsentOffLinux},
+		{"vrf", with(probe.VRF{Name: "v"}), unsentOffLinux},
+		{"tcp", with(probe.TCP{Port: probe.PortNumber(80)}), sentEverywhere},
+		{"quic", with(probe.QUIC{}), sentEverywhere},
+		{
+			// The relay's ping takes the source and df, so this OS does not matter.
+			"ssh",
+			with(probe.SSH{
+				Host: "jump", OS: probe.OSLinux, Source: probe.SourceInterface("eth1"),
+				Echo: probe.EchoOptions{DF: true},
+			}),
+			sentEverywhere,
+		},
+		{"routeros", with(probe.RouterOS{Host: "r", Username: "u", Password: "p"}), sentEverywhere},
+		{"snmp", with(probe.SNMP{Host: "agent", Community: "c"}), sentEverywhere},
+	}
+}
+
+// What an OS cannot send is refused for that OS alone, and every other plan of every method
+// is left to build.
+func TestUnsendableOn(t *testing.T) {
+	covered := map[probe.Method]bool{}
+	// The last ones are GOOS values hostOS passes through, not names the domain knows.
+	oses := []probe.OS{
+		probe.OSLinux, probe.OSDarwin, probe.OSFreeBSD, probe.OSWindows,
+		"android", "netbsd", "openbsd", "illumos",
 	}
 
-	covered := map[probe.Method]bool{}
-
-	for _, s := range specs {
-		plan := compiled(t, s)
+	for _, c := range sendCases() {
+		plan := compiled(t, c.spec)
 		covered[plan.Method()] = true
 
-		p, err := New(plan, "row#1")
-		if plan.Method() == probe.MethodNexthop && runtime.GOOS != "linux" {
-			// Forcing is Linux's alone: elsewhere the target is refused at build.
-			if !errors.Is(err, errNoTransport) {
-				t.Errorf("nexthop built off Linux: %v", err)
+		for _, os := range oses {
+			err := unsendableOn(os, plan)
+			if want := c.unsendable(os); (err != nil) != want {
+				t.Errorf("%s on %s: error %v, want one = %v", c.name, os, err, want)
 			}
-
-			continue
-		}
-
-		if err != nil || p == nil {
-			t.Errorf("%s plan did not build: %v", plan.Method(), err)
-		}
-
-		if closer, ok := p.(interface{ Close() }); ok {
-			closer.Close()
 		}
 	}
 
@@ -159,24 +193,51 @@ func TestEveryMethodBuildsItsCompiledParams(t *testing.T) {
 	}
 }
 
+// New refuses what this OS cannot send and builds the rest. Check, which --check runs,
+// accepts them all: the config may be checked on another host than the one that uses it.
+func TestNewRefusesWhatThisOSCannotSend(t *testing.T) {
+	for _, c := range sendCases() {
+		plan := compiled(t, c.spec)
+
+		err := Check(plan)
+		if err != nil {
+			t.Errorf("%s: Check = %v, want no error on any OS", c.name, err)
+		}
+
+		p, err := New(plan, "row#1")
+		if want := c.unsendable(hostOS()); (err != nil) != want {
+			t.Errorf("%s on %s: New error %v, want one = %v", c.name, hostOS(), err, want)
+		}
+
+		if closer, ok := p.(interface{ Close() }); ok {
+			closer.Close()
+		}
+	}
+}
+
+// Every method's parameters reach an adapter, on every OS.
+func TestEveryMethodBuildsItsCompiledParams(t *testing.T) {
+	for _, c := range sendCases() {
+		plan := compiled(t, c.spec)
+		if plan.Method() == probe.MethodNexthop && runtime.GOOS != "linux" {
+			continue // its transport is Linux's alone.
+		}
+
+		p, err := build(plan, "row#1")
+		if err != nil || p == nil {
+			t.Errorf("%s did not build: %v", c.name, err)
+		}
+
+		if closer, ok := p.(interface{ Close() }); ok {
+			closer.Close()
+		}
+	}
+}
+
 // An uncompiled zero plan cannot be dispatched.
 func TestNewRejectsZeroPlan(t *testing.T) {
 	_, err := New(probe.Plan{}, "row#1")
 	if err == nil {
 		t.Fatal("the tcp builder accepted a direct plan")
-	}
-}
-
-// Only Linux reads the router's error for an oversized do-not-fragment echo. Elsewhere that
-// echo would time out and count as loss, so a direct df=on row is refused when it is built.
-func TestDirectDFBuildsOnlyOnLinux(t *testing.T) {
-	plan := compiled(t, probe.Spec{
-		Addr:   "192.0.2.1",
-		Params: probe.Direct{Echo: probe.EchoOptions{Size: probe.PayloadBytes(8972), DF: true}},
-	})
-
-	_, err := New(plan, "row#1")
-	if built, linux := err == nil, runtime.GOOS == "linux"; built != linux {
-		t.Errorf("direct df=on on %s: built = %v (%v), want %v", runtime.GOOS, built, err, linux)
 	}
 }
