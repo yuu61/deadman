@@ -306,7 +306,7 @@ func (p *nexthopPinger) resolve(ctx context.Context, dst net.IP) (resolved, erro
 	}
 
 	if p.cachedMAC == nil {
-		mac, err := p.transport.resolveGateway(ctx, p.egress, p.nexthopIP)
+		mac, err := p.resolveGateway(ctx)
 		if err != nil {
 			// The interface can disappear before we reach listen/send, where the
 			// other cache resets live. Re-select on the next round after lookup fails.
@@ -319,6 +319,28 @@ func (p *nexthopPinger) resolve(ctx context.Context, dst net.IP) (resolved, erro
 	}
 
 	return resolved{iface: p.egress, src: p.srcIP, mac: p.cachedMAC}, nil
+}
+
+// resolveGateway asks the cached egress for the gateway's MAC. The gateway's silence is
+// what was seen only while the egress is up: one that left or was taken down since it was
+// selected has lost its neighbors, so that silence is this host's.
+func (p *nexthopPinger) resolveGateway(ctx context.Context) (net.HardwareAddr, error) {
+	mac, err := p.transport.resolveGateway(ctx, p.egress, p.nexthopIP)
+	if !errors.Is(err, errGatewayUnresolved) {
+		return mac, err
+	}
+
+	now, lookupErr := net.InterfaceByIndex(p.egress.Index)
+	if lookupErr != nil {
+		return nil, fmt.Errorf("nexthop: interface %q: %w", p.egress.Name, lookupErr)
+	}
+
+	downErr := egressUp(now)
+	if downErr != nil {
+		return nil, downErr
+	}
+
+	return nil, err
 }
 
 func (p *nexthopPinger) invalidateMAC() {

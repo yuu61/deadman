@@ -334,6 +334,24 @@ func TestNexthopWithoutRawSocketObservesNothing(t *testing.T) {
 	}
 }
 
+// The gateway is silent on an egress that has since gone, so nothing was seen of it: the
+// egress is selected once and kept, and may have left or gone down between two rounds.
+func TestNexthopSilenceOnALostEgressObservesNothing(t *testing.T) {
+	p := loopbackPinger(t, fakeLink{resolve: func() (net.HardwareAddr, error) {
+		return nil, errGatewayUnresolved
+	}})
+	p.egress = &net.Interface{Index: 999999, Name: "gone0", Flags: net.FlagUp}
+	p.srcIP, p.srcScope = net.ParseIP("127.0.0.1"), dstScope(net.ParseIP("127.0.0.1"))
+
+	if res := p.Send(t.Context()); res.Code != probe.Unavailable {
+		t.Errorf("Code = %v, want Unavailable", res.Code)
+	}
+
+	if p.egress != nil {
+		t.Error("the lost egress was kept for the next round")
+	}
+}
+
 // A probe whose gateway resolution outlasted its time sends no echo: none could be waited
 // for, so it observed nothing, rather than counting a loss. (Without the raw socket the
 // listener cannot open either, which also observes nothing; as root this tells the two
