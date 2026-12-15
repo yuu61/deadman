@@ -84,7 +84,7 @@ func New(session *monitoring.Session, loaded monitoring.Loaded, opts Options) Mo
 		async:       session.Async(),
 		opts:        opts,
 		hostInfo:    formatHostInfo(opts.Hostname, opts.HostAddress),
-		fileColumns: loaded.Display.Columns,
+		fileColumns: knownColumns(loaded.Display.Columns),
 		flagWarns:   flagWarns,
 		configWarns: diagnosticLines(loaded.Warnings),
 	}
@@ -347,9 +347,9 @@ func (m Model) showReload(outcome monitoring.ReloadOutcome) Model {
 		m.configWarns, m.reloadWarns = diagnosticLines(r.Warnings), nil
 		m = m.refreshRows()
 
-		if !maps.Equal(m.fileColumns, r.Display.Columns) {
-			m.fileColumns = r.Display.Columns
-			m.visible = buildVisible(m.fileColumns)
+		if columns := knownColumns(r.Display.Columns); !maps.Equal(m.fileColumns, columns) {
+			m.fileColumns = columns
+			m.visible = buildVisible(columns)
 		}
 	case monitoring.ReloadFailed:
 		m.reloadWarns = []string{reloadFailedLine(r.Reason)}

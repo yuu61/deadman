@@ -856,6 +856,7 @@ func TestReloadKeepsToggledColumnsUnlessTheFileChangesThem(t *testing.T) {
 
 	key := func(r rune) tea.Msg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
 	via := map[string]bool{"VIA": false}
+	viaAndUnknown := map[string]bool{"VIA": false, "JITTER": false, "RESULT": false}
 
 	for _, step := range []struct {
 		name    string
@@ -869,6 +870,7 @@ func TestReloadKeepsToggledColumnsUnlessTheFileChangesThem(t *testing.T) {
 		{"new directive", via, nil, []tea.Msg{reloadMsg{}}, []string{"ADDRESS", "MIN"}},
 		{"keys show VIA and hide ADDRESS", via, nil, []tea.Msg{key('v'), key('a')}, []string{"VIA", "MIN"}},
 		{"same directive", maps.Clone(via), nil, []tea.Msg{reloadMsg{}}, []string{"VIA", "MIN"}},
+		{"unknown columns added", viaAndUnknown, nil, []tea.Msg{reloadMsg{}}, []string{"VIA", "MIN"}},
 		{"unreadable file", nil, errNoConfig, []tea.Msg{reloadMsg{}}, []string{"VIA", "MIN"}},
 		{"same directive after a failure", via, nil, []tea.Msg{reloadMsg{}}, []string{"VIA", "MIN"}},
 		{"directive removed", nil, nil, []tea.Msg{reloadMsg{}}, []string{"ADDRESS", "VIA", "MIN"}},

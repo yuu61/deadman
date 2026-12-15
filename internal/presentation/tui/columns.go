@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 
@@ -178,6 +179,19 @@ func lossPercent(rate float64) int {
 	default:
 		return pct
 	}
+}
+
+// knownColumns returns the overrides that name a column. The rest have no effect: a
+// mistyped key neither hides a column nor counts as an edit of the columns on a reload.
+func knownColumns(overrides map[string]bool) map[string]bool {
+	all, known := buildVisible(nil), maps.Clone(overrides)
+	maps.DeleteFunc(known, func(key string, _ bool) bool {
+		_, ok := all[key]
+
+		return !ok
+	})
+
+	return known
 }
 
 // buildVisible returns a per-column visibility map seeded to all-shown, then
