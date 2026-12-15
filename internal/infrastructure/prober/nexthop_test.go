@@ -231,6 +231,8 @@ func loopbackPinger(t *testing.T, link linkTransport) *nexthopPinger {
 				family:    probe.FamilyIPv4,
 				source:    probe.SourceInterface(ifi.Name),
 				transport: link,
+				// As in a process with the raw socket; a test that opens one checks for it.
+				privileged: true,
 			}
 		}
 	}
@@ -260,6 +262,22 @@ func TestNexthopDeadGatewayIsLoss(t *testing.T) {
 		if res := p.Send(t.Context()); res.Code != c.want {
 			t.Errorf("%s: Code = %v, want %v", c.name, res.Code, c.want)
 		}
+	}
+}
+
+// A process that cannot open the raw socket sends no echo, so what its gateway does says
+// nothing about the target: the row is unknown, as the startup warning says, and the
+// gateway is not even asked.
+func TestNexthopWithoutRawSocketObservesNothing(t *testing.T) {
+	p := loopbackPinger(t, fakeLink{resolve: func() (net.HardwareAddr, error) {
+		t.Error("resolved the gateway of a probe that cannot be sent")
+
+		return nil, errGatewayUnresolved
+	}})
+	p.privileged = false
+
+	if res := p.Send(t.Context()); res.Code != probe.Unavailable {
+		t.Errorf("Code = %v, want Unavailable", res.Code)
 	}
 }
 
