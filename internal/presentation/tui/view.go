@@ -8,7 +8,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/yuu61/deadman/internal/application/monitoring"
 	"github.com/yuu61/deadman/internal/domain/monitor"
@@ -36,7 +35,7 @@ func (m Model) screen() string {
 	sb.WriteByte('\n')
 	// line 2: scale + key legend, clipped to the width like scrollStatus so every View
 	// line fits the terminal (the renderer would clip it identically anyway).
-	sb.WriteString(runewidth.Truncate(m.keysLine(), m.width, ""))
+	sb.WriteString(ansi.Truncate(m.keysLine(), m.width, ""))
 	sb.WriteByte('\n')
 
 	for _, w := range m.headerWarnings() {
@@ -158,7 +157,7 @@ func (m Model) scrollStatus(vp viewport) string {
 		len(m.rows()),
 	)
 
-	return m.styleBold.Styled(runewidth.Truncate(s, m.width, ""))
+	return m.styleBold.Styled(ansi.Truncate(s, m.width, ""))
 }
 
 func (m Model) centerTitle() string {
@@ -187,12 +186,12 @@ func (m Model) titleLine() string {
 	left := m.hostInfo
 	if m.async {
 		tail := " " + spinner(m.tick)
-		left = runewidth.Truncate(left, max(room-len(tail), 0), "") + tail
+		left = ansi.Truncate(left, max(room-len(tail), 0), "") + tail
 	} else {
-		left = runewidth.Truncate(left, max(room, 0), "")
+		left = ansi.Truncate(left, max(room, 0), "")
 	}
 
-	leftW := runewidth.StringWidth(left)
+	leftW := lipgloss.Width(left)
 	target := m.width - len(arrow) - len(label) // column where the version starts.
 	gap := max(target-(len(arrow)+leftW), 1)
 
@@ -202,15 +201,15 @@ func (m Model) titleLine() string {
 func (m Model) headerLine() string {
 	h := rear
 	if m.columnVisible(colHost) {
-		h += padRight("HOSTNAME", m.hostW) + " "
+		h += padCell("HOSTNAME", m.hostW) + " "
 	}
 
 	if m.columnVisible(colAddr) {
-		h += padRight("ADDRESS", m.addrW) + " "
+		h += padCell("ADDRESS", m.addrW) + " "
 	}
 
 	if m.columnVisible(colVia) {
-		h += padRight("VIA", m.viaW) + " "
+		h += padCell("VIA", m.viaW) + " "
 	}
 
 	h += m.statsHeader() + "  RESULT"
@@ -281,7 +280,7 @@ func (m Model) rejectedLine(idx int, r monitoring.Rejected) string {
 	cell := m.styleFail.Styled(resultbar.FailureGlyph)
 
 	if w := m.resW - len(resultbar.FailureGlyph) - 1; w > 0 {
-		cell += " " + m.styleDown.Styled(runewidth.Truncate(r.Reason, w, ""))
+		cell += " " + m.styleDown.Styled(ansi.Truncate(r.Reason, w, ""))
 	}
 
 	return text + cell
@@ -295,7 +294,7 @@ func (m Model) rowText(ar, mark, name, addr, via string, st monitor.Stats) strin
 			return m.markedCell(s, w)
 		}
 
-		return padRight(s, w)
+		return padCell(s, w)
 	}
 
 	text := ar
@@ -344,12 +343,12 @@ func (m Model) markColumn() string {
 	return ""
 }
 
-// markedCell is padRight with the recent-failure underline on the text but not its
+// markedCell is padCell with the recent-failure underline on the text but not its
 // padding, so the underline is as long as the name.
 func (m Model) markedCell(s string, w int) string {
-	s = runewidth.Truncate(s, w, "")
+	s = ansi.Truncate(s, w, "")
 
-	return m.styleMark.Styled(s) + strings.Repeat(" ", max(w-displayWidth(s), 0))
+	return m.styleMark.Styled(s) + strings.Repeat(" ", max(w-lipgloss.Width(s), 0))
 }
 
 // renderColumns lays the visible window out as vp.cols side-by-side newspaper
@@ -417,11 +416,10 @@ func joinColumns(blocks [][]string) string {
 	return b.String()
 }
 
-// padCell fits s to exactly w display columns, measuring width ANSI-aware
-// (lipgloss.Width ignores the SGR escapes styleBold/styleFail/rttStyle/styleMark
-// add, and ansi.Truncate never cuts mid-escape) so the colored glyphs, bold rows and
-// underlined names stay intact — unlike padRight, whose runewidth basis would count
-// the escape bytes.
+// padCell fits s to exactly w display columns. lipgloss.Width and ansi.Truncate measure
+// text as the renderer does, whatever the locale (go-runewidth widens ambiguous characters
+// in a CJK one, so columns measured with it shift), and leave the SGR escapes
+// styleBold/styleFail/rttStyle/styleMark add uncounted and uncut.
 // Cells are normally <= w (effectiveCols budgets the result bar), but a long-uptime
 // SNT/FAIL count can widen the stats past their fixed header budget; the over-width
 // branch then trims the cell from the right (cutting the result bar's oldest glyphs,
@@ -472,14 +470,4 @@ func spinner(tick int) string {
 	}
 
 	return string(spinnerChars[index])
-}
-
-func displayWidth(s string) int {
-	return runewidth.StringWidth(s)
-}
-
-// padRight truncates s to width w (no ellipsis) and pads it with spaces to exactly
-// w display columns.
-func padRight(s string, w int) string {
-	return runewidth.FillRight(runewidth.Truncate(s, w, ""), w)
 }

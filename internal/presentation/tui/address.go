@@ -1,7 +1,7 @@
 package tui
 
 import (
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
@@ -21,7 +21,7 @@ func addressLabel(addr string, plan probe.Plan) string {
 	suffix := " [" + family.String() + "]"
 
 	// Keep the family visible even when the hostname exceeds the ADDRESS width cap.
-	return runewidth.Truncate(addr, maxAddressLength-len(suffix), "") + suffix
+	return ansi.Truncate(addr, maxAddressLength-len(suffix), "") + suffix
 }
 
 // resolveFamilyFor reads the compiled family of methods supporting resolve_family=.

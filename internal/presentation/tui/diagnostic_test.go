@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/mattn/go-runewidth"
+	"charm.land/lipgloss/v2"
 
 	"github.com/yuu61/deadman/internal/application/monitoring"
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -40,7 +40,7 @@ func TestICMPRemediesMatchPlatformAndCapability(t *testing.T) {
 			}
 
 			prefix, _, found := strings.Cut(lines[1], "setcap cap_net_raw+ep")
-			if !found || runewidth.StringWidth(prefix)+2 >= 80 {
+			if !found || lipgloss.Width(prefix)+2 >= 80 {
 				t.Fatalf("remedy clipped on an 80-column terminal: %q", lines[1])
 			}
 
