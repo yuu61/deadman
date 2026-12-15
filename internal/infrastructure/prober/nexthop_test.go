@@ -147,8 +147,29 @@ func TestSelectEgressErrors(t *testing.T) {
 	}
 }
 
+// Only the administrative state counts: a link without a carrier is still up.
+func TestEgressUp(t *testing.T) {
+	for _, c := range []struct {
+		flags net.Flags
+		up    bool
+	}{
+		{0, false},
+		{net.FlagBroadcast | net.FlagMulticast, false},
+		{net.FlagRunning, false},
+		{net.FlagUp, true},
+		{net.FlagUp | net.FlagLoopback, true},
+		{net.FlagUp | net.FlagBroadcast | net.FlagRunning, true},
+	} {
+		err := egressUp(&net.Interface{Name: "x", Flags: c.flags})
+		if (err == nil) != c.up {
+			t.Errorf("flags %v: %v, want up = %v", c.flags, err, c.up)
+		}
+	}
+}
+
 // An egress named by source= must be up, as one found by its subnet is. (With addresses
-// on it, TestNexthopDownEgressIsUnknown covers the same on a link of its own.)
+// on it, TestNexthopDownEgressIsUnknown covers the same on a link of its own.) A host
+// whose interfaces are all up shows only that they are accepted.
 func TestNamedEgressMustBeUp(t *testing.T) {
 	ifaces, err := net.Interfaces()
 	if err != nil {

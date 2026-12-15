@@ -255,13 +255,50 @@ func TestResolveNeighborLookupTimeoutIsNotAnError(t *testing.T) {
 	}
 }
 
+// A lookup that fails says nothing about the gateway, so it is never the silence that
+// counts as loss: neither one refused, before or after the gateway was asked, nor one that
+// ran out of time before it was.
 func TestResolveNeighborPropagatesLookupError(t *testing.T) {
-	_, err := resolveNeighbor(
-		t.Context(),
-		func(context.Context) (net.HardwareAddr, neighState, error) { return nil, neighMissing, unix.EPERM },
-		func(context.Context) { t.Fatal("cache error must not trigger neighbor resolution") },
-	)
-	if !errors.Is(err, unix.EPERM) {
-		t.Fatalf("error=%v, want permission failure", err)
+	expire := func(ctx context.Context) error {
+		deadline, _ := ctx.Deadline()
+		<-time.After(time.Until(deadline))
+
+		return os.ErrDeadlineExceeded
+	}
+	deny := func(context.Context) error { return unix.EPERM }
+
+	for _, c := range []struct {
+		name  string
+		asked bool // the gateway was asked before the lookup fails.
+		fail  func(context.Context) error
+		want  error
+	}{
+		{"refused before asking", false, deny, unix.EPERM},
+		{"refused after asking", true, deny, unix.EPERM},
+		{"out of time before asking", false, expire, os.ErrDeadlineExceeded},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				asked := false
+
+				_, err := resolveNeighbor(t.Context(),
+					func(ctx context.Context) (net.HardwareAddr, neighState, error) {
+						if asked != c.asked {
+							return nil, neighMissing, nil
+						}
+
+						return nil, neighMissing, c.fail(ctx)
+					},
+					func(context.Context) { asked = true },
+				)
+				if !errors.Is(err, c.want) || errors.Is(err, errGatewayUnresolved) {
+					t.Errorf("error = %v, want %v", err, c.want)
+				}
+
+				if asked != c.asked {
+					t.Errorf("gateway asked = %v, want %v", asked, c.asked)
+				}
+			})
+		})
 	}
 }

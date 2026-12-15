@@ -591,21 +591,31 @@ func srcScopeMatches(ip, target net.IP) bool {
 	}
 }
 
-// namedEgress is the interface source=IFNAME names. One that is administratively down is
-// refused, as the selection by subnet passes it over: it keeps its IPv4 addresses, so the
-// gateway would look on-link and its silence, which is this host's doing, count as loss.
-// A lost carrier leaves the interface up, and the gateway's silence is then what was seen.
+// namedEgress is the interface source=IFNAME names, which must be up.
 func namedEgress(name string) (*net.Interface, error) {
 	ifi, err := net.InterfaceByName(name)
 	if err != nil {
 		return nil, fmt.Errorf("nexthop: interface %q: %w", name, err)
 	}
 
-	if ifi.Flags&net.FlagUp == 0 {
-		return nil, fmt.Errorf("nexthop: interface %q is down", name)
+	err = egressUp(ifi)
+	if err != nil {
+		return nil, err
 	}
 
 	return ifi, nil
+}
+
+// egressUp refuses an egress that is administratively down, as the selection by subnet
+// passes it over: it keeps its IPv4 addresses, so the gateway would look on-link and its
+// silence, which is this host's doing, count as loss. A lost carrier leaves the interface
+// up, and the gateway's silence is then what was seen.
+func egressUp(ifi *net.Interface) error {
+	if ifi.Flags&net.FlagUp == 0 {
+		return fmt.Errorf("nexthop: interface %q is down", ifi.Name)
+	}
+
+	return nil
 }
 
 // egressByName resolves the egress from an explicit interface name.
