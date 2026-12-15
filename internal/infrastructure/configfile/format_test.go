@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestFormat(t *testing.T) {
@@ -55,6 +56,29 @@ func TestFormat(t *testing.T) {
 		},
 		{"Unicode before hash", "　#host 192.0.2.1\n", "#host 192.0.2.1\n"},
 		{"Unicode in marker", "--- label ;　# visible\n", "--- label ;　# visible\n"},
+		{
+			"Unicode in marker before a comment",
+			"--- a;　#b ;# c\n  --- a;　#b　 ;# c\n",
+			"--- a;　#b ;# c\n  --- a;　#b ;# c\n",
+		},
+		{"Unicode in marker before a stray CR", "--- a;　#b \r\r\n", "--- a;　#b\n"},
+		{
+			"Unicode in marker before an open quote",
+			"--- a;　#b \"c  \n",
+			"--- a;　#b \"c  \n",
+		},
+		{
+			"Unicode in marker of a target",
+			"a;　#b ;# c\nh 192.0.2.1\n",
+			"a;　#b ;# c\nh  192.0.2.1\n",
+		},
+		{"two BOMs and Unicode in marker", "\ufeff\ufeffa;　#b\n", "\"\"\ufeffa;　#b\n"},
+		{"indented BOM and Unicode in marker", "  \ufeffa;　#b ;# c\n", "  \ufeffa;　#b ;# c\n"},
+		{
+			"bytes that are not UTF-8",
+			"\"\x93\x8c\x8b\x9e\"  192.0.2.1 ;# \x93\x8c\x8b\x9e\ncaf\xe9 192.0.2.2\n---  \xe9 \ufffd\n",
+			"\"\x93\x8c\x8b\x9e\"  192.0.2.1 ;# \x93\x8c\x8b\x9e\ncaf\xe9    192.0.2.2\n--- \xe9 \ufffd\n",
+		},
 		{"two BOMs", "\ufeff\ufeffhost 192.0.2.1\n", "\"\"\ufeffhost  192.0.2.1\n"},
 		{"literal BOM", "  \ufeffhost 192.0.2.1\n", "\"\"\ufeffhost  192.0.2.1\n"},
 		{
@@ -295,6 +319,9 @@ func assertSameConfig(t *testing.T, before, after string) {
 	}
 }
 
+// replaced counts the U+FFFD written in s, not the bytes that merely decode to it.
+func replaced(s string) int { return strings.Count(s, string(utf8.RuneError)) }
+
 func FuzzFormatPreservesConfig(f *testing.F) {
 	for _, seed := range []string{
 		"h 192.0.2.1\n", "--- ;　# label\n", "  # comment\n", "scale NaN\n",
@@ -304,6 +331,8 @@ func FuzzFormatPreservesConfig(f *testing.F) {
 		"h 192.0.2.1 port=443 resolve_family=ipv4 probe=tcp\n",
 		"h 192.0.2.1 password=\"a;# b=c\" username=ops relay=jump probe=routeros\n",
 		"h 192.0.2.1 \"a\tb\"=1 \"a b\"=2 probe=direct\n",
+		"--- a;　#b ;# c\n", "--- a;　#b\r\r\n", "\ufeff\ufeffa;　#b\n", "  \ufeffa;　#b ;# c\n",
+		"\"\x93\x8c\x8b\x9e\" 192.0.2.1 ;# \x93\x8c\x8b\x9e\ncaf\xe9 192.0.2.2\n",
 	} {
 		f.Add(seed)
 	}
@@ -315,6 +344,12 @@ func FuzzFormatPreservesConfig(f *testing.F) {
 		}
 
 		assertSameConfig(t, input, formatted)
+
+		// The parser reads a byte that is not UTF-8 as U+FFFD, so the comparison above
+		// cannot tell the two apart. Formatting writes no U+FFFD of its own.
+		if replaced(input) != replaced(formatted) {
+			t.Fatalf("formatting changed bytes that are not UTF-8: %q -> %q", input, formatted)
+		}
 
 		again, err := Format(strings.NewReader(formatted))
 		if err != nil || again != formatted {
