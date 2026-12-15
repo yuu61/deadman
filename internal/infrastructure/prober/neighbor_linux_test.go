@@ -360,6 +360,10 @@ func TestKickNeighborReportsItsFailure(t *testing.T) {
 	}
 
 	err = kickNeighbor(t.Context(), lo, net.ParseIP("127.0.0.1"))
+	if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+		t.Skipf("may not bind a socket to %s (CAP_NET_RAW before Linux 5.7): %v", lo.Name, err)
+	}
+
 	if err != nil {
 		t.Errorf("asking out of %s: %v", lo.Name, err)
 	}
