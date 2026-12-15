@@ -124,6 +124,8 @@ type nexthopPinger struct {
 	family    probe.Family // the gateway's, which the probe is forced in.
 	source    probe.Source
 	transport linkTransport
+	// privileged reports that the raw sockets open, which a forced echo is sent and read on.
+	privileged bool
 
 	mu        sync.Mutex
 	egress    *net.Interface
@@ -170,18 +172,27 @@ func newNexthopPinger(dest probe.Destination, n probe.Nexthop) (probe.Pinger, er
 	}
 
 	return &nexthopPinger{
-		dest:      dest,
-		nexthopIP: net.IP(n.Gateway.AsSlice()),
-		family:    n.Family(),
-		source:    n.Source,
-		transport: transport,
+		dest:       dest,
+		nexthopIP:  net.IP(n.Gateway.AsSlice()),
+		family:     n.Family(),
+		source:     n.Source,
+		transport:  transport,
+		privileged: useICMPPrivileged(),
 	}, nil
 }
 
 // Send resolves the name and the gateway, each on its own bound (resolveTimeout,
 // neighborResolveTimeout), before the reply wait starts, so neither shortens it. Generation
 // cancellation stops each phase without waiting for its bound.
+//
+// Without the raw sockets no echo can be sent, so nothing is looked up either: resolving
+// the gateway needs no privilege, and one that does not answer would count as loss for a
+// target that was never probed.
 func (p *nexthopPinger) Send(ctx context.Context) probe.Result {
+	if !p.privileged {
+		return probe.UnavailableResult()
+	}
+
 	// Forcing is same-family only: IPv4 uses ARP, IPv6 uses NDP, and their egress and
 	// source selection diverge. The plan fixes the probe's family to the gateway's; a
 	// name with no address in it (e.g. an IPv6-only name behind an IPv4 gateway) cannot
