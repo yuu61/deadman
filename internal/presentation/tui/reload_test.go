@@ -439,15 +439,18 @@ func TestFailedReloadKeepsTheConfigWarnings(t *testing.T) {
 // The failure answers the operator's key press, so a header too short for every warning
 // still shows it, whatever the flags and the config have to say.
 func TestFailedReloadIsShownOnAShortTerminal(t *testing.T) {
-	m := sizedModel(t, 3, testOptions{Scale: 10}, 160, 12)
-	m.flagWarns = []string{"flag 0", "flag 1"}
+	// Up to eight rows leave the warnings a single line.
+	for height := nonWarnLines + 1; height <= 12; height++ {
+		m := sizedModel(t, 3, testOptions{Scale: 10}, 160, height)
+		m.flagWarns = []string{"flag 0", "flag 1"}
 
-	for i := range 10 {
-		m.configWarns = append(m.configWarns, fmt.Sprintf("warning %d", i))
-	}
+		for i := range 10 {
+			m.configWarns = append(m.configWarns, fmt.Sprintf("warning %d", i))
+		}
 
-	m = m.showReload(monitoring.ReloadFailed{Reason: "gone"})
-	if view := m.screen(); !strings.Contains(view, reloadFailedLine("gone")) {
-		t.Fatalf("view lacks the failure:\n%s", view)
+		m = m.showReload(monitoring.ReloadFailed{Reason: "gone"})
+		if view := m.screen(); !strings.Contains(view, reloadFailedLine("gone")) {
+			t.Errorf("height %d: view lacks the failure:\n%s", height, view)
+		}
 	}
 }

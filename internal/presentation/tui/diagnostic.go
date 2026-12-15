@@ -57,6 +57,12 @@ func overflowLine(n int) string {
 	return fmt.Sprintf("... and %d more warnings; a taller terminal shows them", n)
 }
 
+// firstWarningLine words the only line of a header that has room for no other. The number
+// leads: a warning can be wider than the terminal, which clips its end.
+func firstWarningLine(warnings []string) string {
+	return fmt.Sprintf("1 of %d warnings: %s", len(warnings), warnings[0])
+}
+
 // logDroppedLine words the result lines the log has dropped.
 func logDroppedLine(n int) string {
 	return fmt.Sprintf(

@@ -81,8 +81,18 @@ func TestHeaderTextHasNoAmbiguousWidth(t *testing.T) {
 		monitoring.StrictRPFilter{},
 		monitoring.SNMPDeprecated{Targets: []string{"a"}},
 	})
-	lines = append(lines, Model{}.keysLine(), scaleFlagWarning(-1), colsFlagWarning(0),
-		reloadFailedLine("r"), logDroppedLine(3), overflowLine(2))
+	lines = append(
+		lines,
+		Model{}.keysLine(),
+		scaleFlagWarning(-1),
+		colsFlagWarning(0),
+		reloadFailedLine(
+			"r",
+		),
+		logDroppedLine(3),
+		overflowLine(2),
+		firstWarningLine([]string{"a", "b"}),
+	)
 
 	for _, line := range lines {
 		for _, r := range line {
