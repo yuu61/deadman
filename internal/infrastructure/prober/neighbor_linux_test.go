@@ -9,8 +9,10 @@ import (
 	"errors"
 	"math"
 	"net"
+	"os"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -197,10 +199,12 @@ func TestResolveNeighborCancellation(t *testing.T) {
 	_, err := resolveNeighbor(
 		ctx,
 		func(context.Context) (net.HardwareAddr, neighState, error) { return nil, neighMissing, nil },
-		func(context.Context) {
+		func(context.Context) error {
 			kicked = true
 
 			cancel()
+
+			return nil
 		},
 	)
 	if !kicked || !errors.Is(err, context.Canceled) || time.Since(start) >= neighborResolveTimeout {
@@ -214,7 +218,7 @@ func TestResolveNeighborFallback(t *testing.T) {
 	for _, state := range []neighState{neighMissing, neighStale, neighReachable} {
 		got, err := resolveNeighbor(t.Context(),
 			func(context.Context) (net.HardwareAddr, neighState, error) { return mac, state, nil },
-			func(context.Context) {},
+			func(context.Context) error { return nil },
 		)
 		if state == neighMissing {
 			if !errors.Is(err, errGatewayUnresolved) {
@@ -226,13 +230,141 @@ func TestResolveNeighborFallback(t *testing.T) {
 	}
 }
 
+// The neighbor socket runs out at the same instant as the context, and either timer can
+// win. A poll cut off by it is the gateway's silence whichever did, not a lookup error.
+func TestResolveNeighborLookupTimeoutIsNotAnError(t *testing.T) {
+	for range 200 {
+		synctest.Test(t, func(t *testing.T) {
+			kicked := false
+
+			_, err := resolveNeighbor(t.Context(),
+				func(ctx context.Context) (net.HardwareAddr, neighState, error) {
+					if !kicked {
+						return nil, neighMissing, nil
+					}
+
+					deadline, _ := ctx.Deadline()
+					<-time.After(time.Until(deadline))
+
+					return nil, neighMissing, os.ErrDeadlineExceeded
+				},
+				func(context.Context) error {
+					kicked = true
+
+					return nil
+				},
+			)
+			if !errors.Is(err, errGatewayUnresolved) {
+				t.Fatalf("silent gateway: error=%v, want unresolved", err)
+			}
+		})
+	}
+}
+
+// A lookup that fails says nothing about the gateway, so it is never the silence that
+// counts as loss: neither one refused, before or after the gateway was asked, nor one that
+// ran out of time before it was.
 func TestResolveNeighborPropagatesLookupError(t *testing.T) {
-	_, err := resolveNeighbor(
-		t.Context(),
-		func(context.Context) (net.HardwareAddr, neighState, error) { return nil, neighMissing, unix.EPERM },
-		func(context.Context) { t.Fatal("cache error must not trigger neighbor resolution") },
-	)
-	if !errors.Is(err, unix.EPERM) {
-		t.Fatalf("error=%v, want permission failure", err)
+	expire := func(ctx context.Context) error {
+		deadline, _ := ctx.Deadline()
+		<-time.After(time.Until(deadline))
+
+		return os.ErrDeadlineExceeded
+	}
+	deny := func(context.Context) error { return unix.EPERM }
+
+	for _, c := range []struct {
+		name  string
+		asked bool // the gateway was asked before the lookup fails.
+		fail  func(context.Context) error
+		want  error
+	}{
+		{"refused before asking", false, deny, unix.EPERM},
+		{"refused after asking", true, deny, unix.EPERM},
+		{"out of time before asking", false, expire, os.ErrDeadlineExceeded},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				asked := false
+
+				_, err := resolveNeighbor(t.Context(),
+					func(ctx context.Context) (net.HardwareAddr, neighState, error) {
+						if asked != c.asked {
+							return nil, neighMissing, nil
+						}
+
+						return nil, neighMissing, c.fail(ctx)
+					},
+					func(context.Context) error {
+						asked = true
+
+						return nil
+					},
+				)
+				if !errors.Is(err, c.want) || errors.Is(err, errGatewayUnresolved) {
+					t.Errorf("error = %v, want %v", err, c.want)
+				}
+
+				if asked != c.asked {
+					t.Errorf("gateway asked = %v, want %v", asked, c.asked)
+				}
+			})
+		})
+	}
+}
+
+// A gateway that could not be asked was not silent: without an entry to fall back on, the
+// outcome is why it was not asked. An entry the kernel still has serves either way.
+func TestResolveNeighborUnaskedGatewayIsNotSilent(t *testing.T) {
+	mac := net.HardwareAddr{0, 1, 2, 3, 4, 5}
+
+	for _, c := range []struct {
+		name  string
+		state neighState
+		want  error
+	}{
+		{"no entry", neighMissing, unix.EPERM},
+		{"stale entry", neighStale, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				got, err := resolveNeighbor(
+					t.Context(),
+					func(context.Context) (net.HardwareAddr, neighState, error) { return mac, c.state, nil },
+					func(context.Context) error { return unix.EPERM },
+				)
+				if !errors.Is(err, c.want) || errors.Is(err, errGatewayUnresolved) {
+					t.Errorf("error = %v, want %v", err, c.want)
+				}
+
+				if c.want == nil && !bytes.Equal(got, mac) {
+					t.Errorf("MAC = %s, want the stale %s", got, mac)
+				}
+			})
+		})
+	}
+}
+
+// kickNeighbor says whether the datagram left.
+func TestKickNeighborReportsItsFailure(t *testing.T) {
+	gone := &net.Interface{Index: 999999, Name: "deadman-gone0"}
+
+	err := kickNeighbor(t.Context(), gone, net.ParseIP("127.0.0.1"))
+	if err == nil {
+		t.Error("asked out of an interface that does not exist")
+	}
+
+	lo, err := net.InterfaceByName("lo")
+	if err != nil || lo.Flags&net.FlagUp == 0 {
+		t.Skip("no loopback interface that is up")
+	}
+
+	err = kickNeighbor(t.Context(), lo, net.ParseIP("127.0.0.1"))
+	if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+		t.Skipf("may not bind a socket to %s (CAP_NET_RAW before Linux 5.7): %v", lo.Name, err)
+	}
+
+	if err != nil {
+		t.Errorf("asking out of %s: %v", lo.Name, err)
 	}
 }

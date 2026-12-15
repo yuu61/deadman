@@ -306,7 +306,7 @@ func (p *nexthopPinger) resolve(ctx context.Context, dst net.IP) (resolved, erro
 	}
 
 	if p.cachedMAC == nil {
-		mac, err := p.transport.resolveGateway(ctx, p.egress, p.nexthopIP)
+		mac, err := p.resolveGateway(ctx)
 		if err != nil {
 			// The interface can disappear before we reach listen/send, where the
 			// other cache resets live. Re-select on the next round after lookup fails.
@@ -319,6 +319,28 @@ func (p *nexthopPinger) resolve(ctx context.Context, dst net.IP) (resolved, erro
 	}
 
 	return resolved{iface: p.egress, src: p.srcIP, mac: p.cachedMAC}, nil
+}
+
+// resolveGateway asks the cached egress for the gateway's MAC. The gateway's silence is
+// what was seen only while the egress is up: one that left or was taken down since it was
+// selected has lost its neighbors, so that silence is this host's.
+func (p *nexthopPinger) resolveGateway(ctx context.Context) (net.HardwareAddr, error) {
+	mac, err := p.transport.resolveGateway(ctx, p.egress, p.nexthopIP)
+	if !errors.Is(err, errGatewayUnresolved) {
+		return mac, err
+	}
+
+	now, lookupErr := net.InterfaceByIndex(p.egress.Index)
+	if lookupErr != nil {
+		return nil, fmt.Errorf("nexthop: interface %q: %w", p.egress.Name, lookupErr)
+	}
+
+	downErr := egressUp(now)
+	if downErr != nil {
+		return nil, downErr
+	}
+
+	return nil, err
 }
 
 func (p *nexthopPinger) invalidateMAC() {
@@ -426,9 +448,9 @@ func selectEgressV6(
 // egressV6Named resolves the egress from an explicit interface name and picks a
 // scope-matched source on it.
 func egressV6Named(ctx context.Context, name string, dst net.IP) (*net.Interface, net.IP, error) {
-	ifi, err := net.InterfaceByName(name)
+	ifi, err := namedEgress(name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("nexthop: interface %q: %w", name, err)
+		return nil, nil, err
 	}
 
 	src, ok := pickSrcV6(ctx, ifi, dst)
@@ -591,11 +613,38 @@ func srcScopeMatches(ip, target net.IP) bool {
 	}
 }
 
-// egressByName resolves the egress from an explicit interface name.
-func egressByName(name string, nexthop net.IP) (*net.Interface, net.IP, error) {
+// namedEgress is the interface source=IFNAME names, which must be up.
+func namedEgress(name string) (*net.Interface, error) {
 	ifi, err := net.InterfaceByName(name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("nexthop: interface %q: %w", name, err)
+		return nil, fmt.Errorf("nexthop: interface %q: %w", name, err)
+	}
+
+	err = egressUp(ifi)
+	if err != nil {
+		return nil, err
+	}
+
+	return ifi, nil
+}
+
+// egressUp refuses an egress that is administratively down, as the selection by subnet
+// passes it over: it keeps its IPv4 addresses, so the gateway would look on-link and its
+// silence, which is this host's doing, count as loss. A lost carrier leaves the interface
+// up, and the gateway's silence is then what was seen.
+func egressUp(ifi *net.Interface) error {
+	if ifi.Flags&net.FlagUp == 0 {
+		return fmt.Errorf("nexthop: interface %q is down", ifi.Name)
+	}
+
+	return nil
+}
+
+// egressByName resolves the egress from an explicit interface name.
+func egressByName(name string, nexthop net.IP) (*net.Interface, net.IP, error) {
+	ifi, err := namedEgress(name)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	addrs, err := ifi.Addrs()

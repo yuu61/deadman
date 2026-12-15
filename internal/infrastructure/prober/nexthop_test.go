@@ -147,6 +147,59 @@ func TestSelectEgressErrors(t *testing.T) {
 	}
 }
 
+// Only the administrative state counts: a link without a carrier is still up.
+func TestEgressUp(t *testing.T) {
+	for _, c := range []struct {
+		flags net.Flags
+		up    bool
+	}{
+		{0, false},
+		{net.FlagBroadcast | net.FlagMulticast, false},
+		{net.FlagRunning, false},
+		{net.FlagUp, true},
+		{net.FlagUp | net.FlagLoopback, true},
+		{net.FlagUp | net.FlagBroadcast | net.FlagRunning, true},
+	} {
+		err := egressUp(&net.Interface{Name: "x", Flags: c.flags})
+		if (err == nil) != c.up {
+			t.Errorf("flags %v: %v, want up = %v", c.flags, err, c.up)
+		}
+	}
+}
+
+// An egress named by source= must be up, as one found by its subnet is. (With addresses
+// on it, TestNexthopDownEgressIsUnknown covers the same on a link of its own.) A host
+// whose interfaces are all up shows only that they are accepted.
+func TestNamedEgressMustBeUp(t *testing.T) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Skip(err)
+	}
+
+	var downs int
+
+	for _, ifi := range ifaces {
+		now, err := net.InterfaceByName(ifi.Name)
+		if err != nil || now.Flags != ifi.Flags {
+			continue // it left or changed since the listing.
+		}
+
+		up := ifi.Flags&net.FlagUp != 0
+		if !up {
+			downs++
+		}
+
+		got, err := namedEgress(ifi.Name)
+		if (err == nil) != up || (up && got.Index != ifi.Index) {
+			t.Errorf("%s (%v): got %+v, %v", ifi.Name, ifi.Flags, got, err)
+		}
+	}
+
+	if downs == 0 {
+		t.Skip("no interface is down")
+	}
+}
+
 func TestNextProbeIDIs16Bit(t *testing.T) {
 	for range 3 {
 		if id := nextProbeID(); id < 0 || id > 0xffff {
@@ -278,6 +331,24 @@ func TestNexthopWithoutRawSocketObservesNothing(t *testing.T) {
 
 	if res := p.Send(t.Context()); res.Code != probe.Unavailable {
 		t.Errorf("Code = %v, want Unavailable", res.Code)
+	}
+}
+
+// The gateway is silent on an egress that has since gone, so nothing was seen of it: the
+// egress is selected once and kept, and may have left or gone down between two rounds.
+func TestNexthopSilenceOnALostEgressObservesNothing(t *testing.T) {
+	p := loopbackPinger(t, fakeLink{resolve: func() (net.HardwareAddr, error) {
+		return nil, errGatewayUnresolved
+	}})
+	p.egress = &net.Interface{Index: 999999, Name: "gone0", Flags: net.FlagUp}
+	p.srcIP, p.srcScope = net.ParseIP("127.0.0.1"), dstScope(net.ParseIP("127.0.0.1"))
+
+	if res := p.Send(t.Context()); res.Code != probe.Unavailable {
+		t.Errorf("Code = %v, want Unavailable", res.Code)
+	}
+
+	if p.egress != nil {
+		t.Error("the lost egress was kept for the next round")
 	}
 }
 

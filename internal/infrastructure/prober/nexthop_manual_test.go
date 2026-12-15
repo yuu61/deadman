@@ -318,6 +318,110 @@ func TestNexthopRecoversAChangedGatewayMAC(t *testing.T) {
 	t.Fatal("forced probe never recovered from the outdated gateway MAC")
 }
 
+// TestNexthopDownEgressIsUnknown takes the egress down under a row that was answered. An
+// administratively down egress is this host's own state, so it reads the same however the
+// source is written; a lost carrier leaves the egress up, and its gateway silent.
+func TestNexthopDownEgressIsUnknown(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+
+	requireIP(t)
+
+	sources := map[string]probe.Source{
+		"omitted":   {},
+		"address":   probe.SourceAddr(netip.MustParseAddr(nhHostIP)),
+		"interface": probe.SourceInterface(nhVeth),
+	}
+
+	for _, c := range []struct {
+		name string
+		args []string
+		want probe.ResultCode
+	}{
+		{"egress down", []string{"link", "set", nhVeth, "down"}, probe.Unavailable},
+		{
+			"carrier lost",
+			[]string{"netns", "exec", nhNetns, "ip", "link", "set", nhVethP, "down"},
+			probe.Failed,
+		},
+	} {
+		for name, source := range sources {
+			t.Run(c.name+"/source "+name, func(t *testing.T) {
+				setupNexthopTopology(t)
+
+				p, err := New(compiled(t, probe.Spec{
+					Addr:   nhPeerIP,
+					Params: probe.Nexthop{Source: source, Gateway: netip.MustParseAddr(nhPeerIP)},
+				}), "row#1")
+				if err != nil {
+					t.Fatalf("New: %v", err)
+				}
+
+				if res := p.Send(t.Context()); !res.IsSuccess() {
+					t.Fatalf("forced probe failed before the change: %+v", res)
+				}
+
+				runIP(t, c.args...)
+
+				for round := range 3 {
+					if res := p.Send(t.Context()); res.Code != c.want {
+						t.Errorf("round %d: Code = %v, want %v", round+1, res.Code, c.want)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestNexthopDownEgressAfterLossIsUnknown takes the egress down right after an echo went
+// unanswered, which leaves the egress cached and its gateway to be looked up again. The
+// kernel forgets the gateway with the link, so its silence is this host's doing from the
+// first round on.
+func TestNexthopDownEgressAfterLossIsUnknown(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+
+	requireIP(t)
+
+	// The peer is on the link but does not own the targets, so it answers as a gateway only.
+	for _, c := range []struct{ target, gateway string }{
+		{"198.51.100.7", nhPeerIP},
+		{"2001:db8:beef::7", nhPeerIP6},
+	} {
+		for name, source := range map[string]probe.Source{
+			"omitted": {}, "interface": probe.SourceInterface(nhVeth),
+		} {
+			t.Run(c.gateway+"/source "+name, func(t *testing.T) {
+				setupNexthopTopology(t)
+
+				p, err := New(compiled(t, probe.Spec{
+					Addr: c.target,
+					Params: probe.Nexthop{
+						Source: source, Gateway: netip.MustParseAddr(c.gateway),
+					},
+				}), "row#1")
+				if err != nil {
+					t.Fatalf("New: %v", err)
+				}
+
+				if res := p.Send(t.Context()); res.Code != probe.Failed {
+					t.Fatalf("Code = %v before the change, want an unanswered echo", res.Code)
+				}
+
+				runIP(t, "link", "set", nhVeth, "down")
+
+				for round := range 3 {
+					if res := p.Send(t.Context()); res.Code != probe.Unavailable {
+						t.Errorf("round %d: Code = %v, want Unavailable", round+1, res.Code)
+					}
+				}
+			})
+		}
+	}
+}
+
 // setupNexthopTopology creates a veth pair with the peer end in a child netns and
 // registers cleanup. The host end stays in the test's (host) netns, so no setns
 // dance is needed.
