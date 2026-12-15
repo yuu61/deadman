@@ -23,7 +23,7 @@ func TestHeaderWithOneWarningLineShowsTheFirst(t *testing.T) {
 
 	for _, c := range []struct{ warnings, want []string }{
 		{[]string{"first"}, []string{"first"}},
-		{[]string{"first", "second", "third"}, []string{"1 of 3 warnings: first"}},
+		{[]string{"first", "second", "third"}, []string{"1/3: first"}},
 	} {
 		m.warnings = c.warnings
 		if got := m.headerWarnings(); !slices.Equal(got, c.want) {

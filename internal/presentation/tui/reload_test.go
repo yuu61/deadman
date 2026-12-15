@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/application/monitoring"
@@ -453,4 +454,23 @@ func TestFailedReloadIsShownOnAShortTerminal(t *testing.T) {
 			t.Errorf("height %d: view lacks the failure:\n%s", height, view)
 		}
 	}
+}
+
+// The terminal clips a warning that is wider than it, so the number beside the only one
+// shown leaves room for what it says.
+func TestFailedReloadIsShownOnASmallTerminal(t *testing.T) {
+	const width = 20
+
+	m := sizedModel(t, 3, testOptions{Scale: 10}, width, nonWarnLines+3)
+	m.configWarns = []string{"warning"}
+
+	m = m.showReload(monitoring.ReloadFailed{Reason: "gone"})
+
+	for line := range strings.Lines(m.screen()) {
+		if strings.Contains(ansi.Truncate(line, width, ""), "reload failed") {
+			return
+		}
+	}
+
+	t.Errorf("the first %d columns lack the failure:\n%s", width, m.screen())
 }
