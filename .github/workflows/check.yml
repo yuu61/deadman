@@ -37,8 +37,32 @@ jobs:
         # golangci-lint の版は Makefile の GOLANGCI_VERSION にそろえる。
         run: make tools
 
+      - name: Restore golangci-lint cache
+        # lint は CROSS_PLATFORMS の分だけ golangci-lint を回すので、make check の大半を占める。前の実行の
+        # 解析結果を引き継ぎ、変わっていないパッケージの解析を省く。golangci-lint は結果をパッケージの中身と
+        # 依存・設定・自身の版で引くので、古いキャッシュから誤った結果は出ない (開発機の make check と同じ)。
+        # 使われない項目は golangci-lint が 5 日で消す。
+        id: lint-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ github.sha }}
+          restore-keys: golangci-lint-${{ runner.os }}-
+
       - name: Run make check
         run: make check
+
+      - name: Save golangci-lint cache
+        # PR で保存したキャッシュはその PR からしか読めないので、main への push でだけ保存し、PR は main の
+        # ものを読む。キャッシュは書き換えられないため、鍵はコミットごとに変える。lint の指摘や test の失敗で
+        # make check が落ちても、それまでの解析結果は正しいので保存する。
+        if: >-
+          !cancelled() && github.event_name == 'push' &&
+          steps.lint-cache.outcome == 'success' && steps.lint-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/golangci-lint
+          key: ${{ steps.lint-cache.outputs.cache-primary-key }}
 
   test:
     # Windows と darwin でだけ走るテスト (Job Object の後始末、BSD の ICMP など) と、
