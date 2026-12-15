@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/yuu61/deadman/internal/domain/monitor"
 )
@@ -39,15 +40,15 @@ func TestStatColumnWidths(t *testing.T) {
 				want = msWidth // fixed columns are outside the precision axis.
 			}
 
-			if w := displayWidth(c.header(mode)); w != want {
+			if w := lipgloss.Width(c.header(mode)); w != want {
 				t.Errorf("mode %s column %s header %q width = %d, want %d",
 					mode.Label, c.Key, c.header(mode), w, want)
 			}
 
 			for _, sample := range samples {
-				if cell := c.cell(sample, mode); displayWidth(cell) != want {
+				if cell := c.cell(sample, mode); lipgloss.Width(cell) != want {
 					t.Errorf("mode %s column %s cell %q width = %d, want %d",
-						mode.Label, c.Key, cell, displayWidth(cell), want)
+						mode.Label, c.Key, cell, lipgloss.Width(cell), want)
 				}
 			}
 		}

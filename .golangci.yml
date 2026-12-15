@@ -397,6 +397,16 @@ linters:
           deny:
             - pkg: github.com/yuu61/deadman/internal/infrastructure
               desc: presentation は infrastructure を application のポート越しに使う
+        # 測り方が 2 つあると列がずれる。go-runewidth は CJK ロケールで Ambiguous 幅を 2 セルと数えるが、レンダラは数えない。
+        # テストは、その食い違いを再現するために使う。
+        presentation-width:
+          list-mode: lax
+          files:
+            - "**/internal/presentation/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/mattn/go-runewidth
+              desc: 幅はレンダラと同じ lipgloss.Width と x/ansi で測る
 
   exclusions:
     generated: lax

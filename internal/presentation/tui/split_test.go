@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -273,7 +273,7 @@ func TestColumnClampHintInKeysLine(t *testing.T) {
 	// it does not wrap), so it sits ahead of the long key legend. A clamp happens on
 	// a narrow terminal, exactly where a tail-appended hint would be cut.
 	keys := lineWith(clamped.screen(), "RTT Scale")
-	if got := runewidth.Truncate(keys, 80, ""); !strings.Contains(got, "1/3") {
+	if got := ansi.Truncate(keys, 80, ""); !strings.Contains(got, "1/3") {
 		t.Errorf("clamp hint must survive truncation to 80 columns, got %q", got)
 	}
 }

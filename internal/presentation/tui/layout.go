@@ -1,6 +1,10 @@
 package tui
 
-import "slices"
+import (
+	"slices"
+
+	"charm.land/lipgloss/v2"
+)
 
 // layout is what the terminal size and the rows make of the preferences: the column
 // widths, recomputed by recalcWidths, and the scroll position.
@@ -29,7 +33,7 @@ func (m Model) recalcWidths() Model {
 	hlen := len("HOSTNAME ")
 
 	for _, r := range m.rows() {
-		hlen = max(hlen, displayWidth(rowIdentity(r).name))
+		hlen = max(hlen, lipgloss.Width(rowIdentity(r).name))
 	}
 
 	if hlen > maxHostnameLength {
@@ -41,7 +45,7 @@ func (m Model) recalcWidths() Model {
 	alen := len("ADDRESS ")
 
 	for _, r := range m.rows() {
-		alen = max(alen, displayWidth(rowIdentity(r).addr))
+		alen = max(alen, lipgloss.Width(rowIdentity(r).addr))
 	}
 
 	if alen > maxAddressLength {
@@ -165,7 +169,7 @@ func (m Model) viaWidth() int {
 	w := len("VIA")
 
 	for _, label := range m.labels {
-		w = max(w, displayWidth(label))
+		w = max(w, lipgloss.Width(label))
 	}
 
 	if w > maxViaLength {
