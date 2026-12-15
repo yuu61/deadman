@@ -49,7 +49,7 @@ type Model struct {
 	logDropped  int      // result lines the log has dropped, as the session last reported.
 	logError    string   // the latest storage failure the log reported; "" while none has.
 	logFailing  bool     // the log is still in that failure (false once it writes again).
-	warnings    []string // header warnings: flagWarns, reloadWarns, configWarns, then the log's.
+	warnings    []string // header warnings: reloadWarns, flagWarns, configWarns, then the log's.
 }
 
 // link ties the model to monitoring: the session, and the frontend's detached
@@ -178,15 +178,15 @@ func (m Model) handleBackground(msg tea.BackgroundColorMsg) Model {
 	return m
 }
 
-// composeWarnings builds the header warning list: the flag warnings (e.g. an invalid -s)
-// lead, then a failed reload, then the config's startup/build warnings, then the log's
-// dropped lines. New, a finished reload and a dropped log line all go through it, so a
-// reload that regenerates the config warnings cannot silently drop the flag ones — the
+// composeWarnings builds the header warning list. A failed reload leads: it answers the
+// operator's request, and a header too short for every warning cuts the tail. Then come
+// the flag warnings (e.g. an invalid -s), the config's startup/build warnings, and the
+// log's dropped lines. New, a finished reload and a dropped log line all go through it, so
+// a reload that regenerates the config warnings cannot silently drop the flag ones — the
 // rejected flag they describe is still in force-by-fallback after a reload — nor the
-// log's, which counts over the whole run. A failed reload answers the operator's request,
-// so it precedes the config warnings: a header too short for all of them cuts the tail.
+// log's, which counts over the whole run.
 func (m Model) composeWarnings() Model {
-	w := slices.Concat(m.flagWarns, m.reloadWarns, m.configWarns)
+	w := slices.Concat(m.reloadWarns, m.flagWarns, m.configWarns)
 	if m.logDropped > 0 {
 		w = append(w, logDroppedLine(m.logDropped))
 	}

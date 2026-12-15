@@ -426,12 +426,22 @@ func TestFailedReloadKeepsTheConfigWarnings(t *testing.T) {
 	if !slices.Equal(m.warnings, standing) {
 		t.Fatalf("warnings after an applied reload = %q, want %q", m.warnings, standing)
 	}
+
+	// The file no longer has the row that did not build, so neither do the warnings.
+	src.cfg.Lines = lines[:1]
+
+	m, _ = drive(t, m, reloadMsg{})
+	if want := standing[:2]; !slices.Equal(m.warnings, want) {
+		t.Fatalf("warnings after the row was fixed = %q, want %q", m.warnings, want)
+	}
 }
 
 // The failure answers the operator's key press, so a header too short for every warning
-// still shows it.
+// still shows it, whatever the flags and the config have to say.
 func TestFailedReloadIsShownOnAShortTerminal(t *testing.T) {
 	m := sizedModel(t, 3, testOptions{Scale: 10}, 160, 12)
+	m.flagWarns = []string{"flag 0", "flag 1"}
+
 	for i := range 10 {
 		m.configWarns = append(m.configWarns, fmt.Sprintf("warning %d", i))
 	}
