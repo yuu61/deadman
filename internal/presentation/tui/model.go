@@ -44,11 +44,12 @@ type Model struct {
 	opts        Options
 	hostInfo    string
 	flagWarns   []string // warnings about the command-line flags; kept across reloads.
-	configWarns []string // warnings of the latest config read (e.g. rp_filter).
+	configWarns []string // warnings about the config being monitored (e.g. rp_filter).
+	reloadWarns []string // why the latest reload could not read the config; empty once one is applied.
 	logDropped  int      // result lines the log has dropped, as the session last reported.
 	logError    string   // the latest storage failure the log reported; "" while none has.
 	logFailing  bool     // the log is still in that failure (false once it writes again).
-	warnings    []string // header warnings: flagWarns, configWarns, then the log's.
+	warnings    []string // header warnings: flagWarns, reloadWarns, configWarns, then the log's.
 }
 
 // link ties the model to monitoring: the session, and the frontend's detached
@@ -178,13 +179,14 @@ func (m Model) handleBackground(msg tea.BackgroundColorMsg) Model {
 }
 
 // composeWarnings builds the header warning list: the flag warnings (e.g. an invalid -s)
-// lead, then the config's startup/build warnings, then the log's dropped lines. New, a
-// finished reload and a dropped log line all go through it, so a reload that regenerates
-// the config warnings cannot silently drop the flag ones — the rejected flag they
-// describe is still in force-by-fallback after a reload — nor the log's, which counts
-// over the whole run.
+// lead, then a failed reload, then the config's startup/build warnings, then the log's
+// dropped lines. New, a finished reload and a dropped log line all go through it, so a
+// reload that regenerates the config warnings cannot silently drop the flag ones — the
+// rejected flag they describe is still in force-by-fallback after a reload — nor the
+// log's, which counts over the whole run. A failed reload answers the operator's request,
+// so it precedes the config warnings: a header too short for all of them cuts the tail.
 func (m Model) composeWarnings() Model {
-	w := append(slices.Clone(m.flagWarns), m.configWarns...)
+	w := slices.Concat(m.flagWarns, m.reloadWarns, m.configWarns)
 	if m.logDropped > 0 {
 		w = append(w, logDroppedLine(m.logDropped))
 	}
@@ -328,20 +330,21 @@ func (m Model) showLogHealth(err error) Model {
 	return m
 }
 
-// showReload shows a finished reload: its warnings replace the config ones, and when
-// its rows were applied the model takes their snapshots and the reread column
+// showReload shows a finished reload. When it was applied, its warnings replace the
+// config ones, and the model takes the new rows' snapshots and the reread column
 // visibility. Automatic separator blanks are already included in the session's table.
 // Interactive display preferences keep their live values (the operator may have
-// changed them with keys). The header's height follows the warnings, so the layout is
-// recomputed either way.
+// changed them with keys). When the config could not be read, the rows and the warnings
+// about them stay, and the failure joins them. The header's height follows the warnings,
+// so the layout is recomputed either way.
 func (m Model) showReload(outcome monitoring.ReloadOutcome) Model {
 	switch r := outcome.(type) {
 	case monitoring.ReloadApplied:
-		m.configWarns = diagnosticLines(r.Warnings)
+		m.configWarns, m.reloadWarns = diagnosticLines(r.Warnings), nil
 		m = m.refreshRows()
 		m.visible = buildVisible(r.Display.Columns)
 	case monitoring.ReloadFailed:
-		m.configWarns = []string{reloadFailedLine(r.Reason)}
+		m.reloadWarns = []string{reloadFailedLine(r.Reason)}
 	default:
 		// Unreachable: monitoring.ReloadOutcome is a closed set, each kind cased above.
 	}
