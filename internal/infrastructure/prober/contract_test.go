@@ -104,7 +104,7 @@ func TestRelayPassesTypedSource(t *testing.T) {
 			[]string{"-I", "veth1", "192.0.2.1"},
 		},
 	} {
-		p, err := New(compiled(t, c.spec), "row#1")
+		p, err := build(compiled(t, c.spec), "row#1")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +132,7 @@ func TestIPv4MappedTargetsReachToolsAsIPv4(t *testing.T) {
 		probe.TCP{Port: probe.PortNumber(80)},
 		probe.SNMP{Host: "agent", Community: "public"},
 	} {
-		p, err := New(compiled(t, probe.Spec{Addr: mapped, Params: params}), "row#1")
+		p, err := build(compiled(t, probe.Spec{Addr: mapped, Params: params}), "row#1")
 		if err != nil {
 			t.Fatal(err)
 		}

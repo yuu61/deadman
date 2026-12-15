@@ -164,10 +164,12 @@ func TestSSHOverallTimeout(t *testing.T) {
 	}
 }
 
+// subprocessFromPlan builds spec whatever this OS can send, so the argv of the Linux-only
+// methods is checked on every OS.
 func subprocessFromPlan(t *testing.T, spec probe.Spec) *subprocessPinger {
 	t.Helper()
 
-	p, err := New(compiled(t, spec), "row#1")
+	p, err := build(compiled(t, spec), "row#1")
 	if err != nil {
 		t.Fatal(err)
 	}

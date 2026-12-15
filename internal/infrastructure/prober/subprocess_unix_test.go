@@ -109,7 +109,7 @@ func TestSubprocessNoReplyExitCodes(t *testing.T) {
 func TestNamespaceWrapperErrorDoesNotCountAsLoss(t *testing.T) {
 	path := scriptFixture(t, "#!/bin/sh\nexit 1\n")
 
-	pinger, err := New(compiled(t, probe.Spec{
+	pinger, err := build(compiled(t, probe.Spec{
 		Addr: "192.0.2.1", Params: probe.Netns{Name: "missing"},
 	}), "row#1")
 	if err != nil {

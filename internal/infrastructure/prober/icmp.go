@@ -3,7 +3,6 @@ package prober
 import (
 	"context"
 	"crypto/rand"
-	"fmt"
 	"math"
 	"net"
 	"runtime"
@@ -37,18 +36,14 @@ type icmpPinger struct {
 	echo       probe.EchoOptions
 }
 
-func newICMPPinger(dest probe.Destination, d probe.Direct) (probe.Pinger, error) {
-	if d.Echo.DF && !nativeDFSupported {
-		return nil, fmt.Errorf("direct df is not supported on %s", runtime.GOOS)
-	}
-
+func newICMPPinger(dest probe.Destination, d probe.Direct) probe.Pinger {
 	return &icmpPinger{
 		dest:       dest,
 		source:     d.Source,
 		network:    resolveNetwork(d.Family),
 		privileged: useICMPPrivileged(),
 		echo:       d.Echo,
-	}, nil
+	}
 }
 
 // echoPayload retains a random token at the start of the requested payload.

@@ -30,7 +30,7 @@
 | `tcp` | すべて | 不要 | なし |
 | `quic` | すべて | 不要 | なし |
 | `ssh` | すべて | 不要 | `ssh`（中継先に `ping`） |
-| `netns` / `vrf` | Linux | root | `ip`、`ping` |
+| `netns` / `vrf` | Linux のみ（ほかの OS では構築エラー） | root | `ip`、`ping` |
 | `routeros` | すべて | 不要 | なし |
 | `snmp`（非推奨） | すべて | 不要 | なし |
 
@@ -38,6 +38,7 @@
 - `nexthop` の行があり raw ソケットを開けない場合は、起動時に警告と対処方法を表示し、その行は `?` になります。
 - ssh の中継先の OS（`os=`）ごとの違いは [ssh](configuration.md#ssh) を参照してください。
 - 直接 ICMP の `size=` はすべての OS で使えます。`df=on` は Linux だけで使え、macOS・FreeBSD・Windows などでは構築エラーです。これらの OS では、経路の MTU を超えたという知らせを受け取れず、死活不明でなく損失に数えてしまうためです。
+- 直接 ICMP の `source=` にインタフェース名を書いた行は、Windows では構築エラーです。そのインタフェースの IP アドレスを書いてください。
 
 ## プローブの待ち時間
 

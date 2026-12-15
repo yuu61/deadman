@@ -3,14 +3,17 @@
 package prober
 
 import (
+	"errors"
 	"net"
 
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-// newLinkTransport fails because next-hop forcing is a Linux-only feature: the AF_PACKET
-// L2 injection it relies on has no portable equivalent. A forced target is therefore not
-// built here, and its build error tells the operator why.
+var errNoTransport = errors.New("next-hop forcing is only supported on Linux")
+
+// newLinkTransport has no transport to return: next-hop forcing is a Linux-only feature,
+// since the AF_PACKET L2 injection it relies on has no portable equivalent. New refuses a
+// forced target here before it is reached (unsendableOn).
 func newLinkTransport() (linkTransport, error) { return nil, errNoTransport }
 
 // listenReplies fails for the same reason: a forced target is never built here, and the

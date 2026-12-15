@@ -27,10 +27,26 @@ var familyNetworks = map[probe.Family]string{
 
 func resolveNetwork(f probe.Family) string { return familyNetworks[f] }
 
-// New builds a pinger from the resolved parameter type. Compile already validated it.
-// row is the ID of the row it probes for, stable across reloads and restarts and distinct
-// among duplicate rows; the snmp method names the agent's test entry by it.
+// New builds a pinger from a compiled plan, or refuses one that could never be sent: what
+// Check reports on every OS, and what this OS has no way to send (unsendableOn). row is the
+// ID of the row it probes for, stable across reloads and restarts and distinct among
+// duplicate rows; the snmp method names the agent's test entry by it.
 func New(plan probe.Plan, row string) (probe.Pinger, error) {
+	err := Check(plan)
+	if err != nil {
+		return nil, err
+	}
+
+	err = unsendableOn(hostOS(), plan)
+	if err != nil {
+		return nil, err
+	}
+
+	return build(plan, row)
+}
+
+// build picks the adapter by the resolved parameter type. Compile already validated it.
+func build(plan probe.Plan, row string) (probe.Pinger, error) {
 	dest := plan.Destination()
 	switch p := plan.Params().(type) {
 	case probe.LocalParams:
@@ -45,7 +61,7 @@ func New(plan probe.Plan, row string) (probe.Pinger, error) {
 func newLocalPinger(dest probe.Destination, params probe.LocalParams) (probe.Pinger, error) {
 	switch p := params.(type) {
 	case probe.Direct:
-		return newICMPPinger(dest, p)
+		return newICMPPinger(dest, p), nil
 	case probe.TCP:
 		return newTCPPinger(dest, p), nil
 	case probe.QUIC:
@@ -76,11 +92,6 @@ func newRelayPinger(
 	params probe.RelayParams,
 	row string,
 ) (probe.Pinger, error) {
-	err := argvOperandError(dest, params)
-	if err != nil {
-		return nil, err
-	}
-
 	switch p := params.(type) {
 	case probe.SNMP:
 		return newSNMPPinger(dest, p, row)

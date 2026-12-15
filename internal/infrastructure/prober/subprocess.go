@@ -40,8 +40,8 @@ var (
 )
 
 // subprocessPinger runs `ping -c 1` on a remote host (SSH) or inside a Linux
-// network namespace / VRF, and parses the resulting output. When the underlying
-// binary (ssh/ip) is absent — e.g. on Windows — the probe fails gracefully as X.
+// network namespace / VRF, and parses the resulting output. Where the underlying
+// binary (ssh/ip) is not installed the probe observes nothing and reads ?.
 type subprocessPinger struct {
 	addr     string
 	named    bool         // addr is a host name, which the ping resolves there.
@@ -135,7 +135,7 @@ func (p *subprocessPinger) Send(ctx context.Context) probe.Result {
 
 	out, err := runCapped(ctx, p.buildArgs(), append(os.Environ(), "LC_ALL=C"))
 	if errors.Is(err, exec.ErrNotFound) {
-		// e.g. ssh/ip not installed on this OS.
+		// ssh/ip is not installed on this host.
 		return probe.UnavailableResult()
 	}
 

@@ -150,7 +150,7 @@ long-host  2001:db8::1  probe=quic
 | [`tcp`](#tcp) | TCP 接続（IPv4 / IPv6） | `port` | `resolve_family` |
 | [`quic`](#quic) | QUIC ハンドシェイク | なし | `port`, `alpn`, `sni`, `verify`, `resolve_family` |
 | [`ssh`](#ssh) | 中継先で実行する ping | `relay`, `os` | `user`, `key`, `source`, `resolve_family`, `size`, `df`, `timeout`。JUNOS では `interface`, `instance` も可 |
-| [`netns` / `vrf`](#netns--vrf) | ネットワーク名前空間 / VRF の中で実行する ping（Linux） | `relay` | `source`, `resolve_family`, `size`, `df` |
+| [`netns` / `vrf`](#netns--vrf) | ネットワーク名前空間 / VRF の中で実行する ping（Linux のみ） | `relay` | `source`, `resolve_family`, `size`, `df` |
 | [`routeros`](#routeros) | RouterOS REST API に依頼する ping | `relay`, `username`, `password` | `scheme`, `verify` |
 | [`snmp`](#snmp非推奨)（非推奨） | SNMP エージェントに依頼する ping | `relay`, `community` | なし |
 
@@ -171,7 +171,7 @@ router      192.0.2.1        probe=routeros relay=192.0.2.254 username=admin pas
 監視元から ICMP echo を送ります。
 ホスト名は監視元のリゾルバで解決し、返った先頭の 1 アドレスを監視します。どちらのファミリーのアドレスになるかは、監視元の OS によらずリゾルバの返す順で決まります。特定の 1 台を続けて監視したい場合は IP アドレスを書いてください。
 解決するファミリーは `resolve_family` か送信元アドレスで固定できます。
-`source=` にインタフェース名を書くと、そのインタフェースから送り、送信元アドレスは宛先に合わせてカーネルが選びます。
+`source=` にインタフェース名を書くと、そのインタフェースから送り、送信元アドレスは宛先に合わせてカーネルが選びます。Windows ではインタフェース名を使えず、構築エラーです。代わりにそのインタフェースの IP アドレスを書いてください。
 
 ### nexthop
 
@@ -249,7 +249,7 @@ JUNOS の引数は [Juniper の ping コマンド仕様](https://www.juniper.net
 
 ### netns / vrf
 
-監視元の Linux で `ip netns exec NAME` / `ip vrf exec NAME` を通して ping を実行します。
+監視元の Linux で `ip netns exec NAME` / `ip vrf exec NAME` を通して ping を実行します。Linux 専用で、ほかの OS では構築エラーです。
 `relay=` に名前空間名 / VRF 名を書きます。
 ping の書式は Linux に決まるため、`os=` は書けません。
 `source=` はアドレスとインタフェース名のどちらも使えます。
@@ -300,7 +300,7 @@ SNMPv2c でエージェントに RFC 4560（DISMAN-PING-MIB）の ping を依頼
 - IP アドレスとして読める値は送信元アドレス、それ以外はインタフェース名です。アドレスにはゾーン付き（`fe80::1%eth0`）も書けます。IPv4-mapped は IPv4 に正規化し、ゾーン付きの IPv4-mapped は構築エラーです。
 - 送信元アドレスは、送信するファミリー（宛先の IP アドレス、`resolve_family`、nexthop のゲートウェイ）と同じでなければ構築エラーです。食い違う送信元はどの経路でも使えず、別の送信元から送られるか、失敗し続けるためです。
 - 宛先がホスト名なら、送信元アドレスのファミリーで解決します。
-- 方式ごとの制限は [nexthop](#nexthop) と [ssh](#ssh) を参照してください。
+- 方式ごとの制限は [direct](#direct)（Windows ではアドレスだけ）、[nexthop](#nexthop)、[ssh](#ssh) を参照してください。
 
 ### resolve_family
 
@@ -459,6 +459,8 @@ IP アドレスの表示と `targets.tsv` のアドレス欄も標準表記に�
 macOS・Windows・BSD でホスト名を書いた `direct` の行は、IPv4 を優先して選ぶのをやめ、Linux と同じくリゾルバが返した先頭のアドレスを監視します。IPv4 と IPv6 の両方を持つ監視元では、IPv6 を監視するようになることがあります。IPv4 に固定したい場合は `resolve_family=ipv4` を書いてください。
 
 `--check` は、ssh の `relay=`・netns / vrf の名前・それらの行の宛先が `-` で始まる行もエラーにするようになりました。これらの行は以前から監視を始めると構築エラーでした。
+
+Linux 以外の `netns` / `vrf` の行と、Windows で `source=` にインタフェース名を書いた `direct` の行は、構築エラーになりました。以前は一度も送れないまま `?` が続いていた行で、ログファイルも作られなくなります。Windows の `direct` では、インタフェースの IP アドレスを書いてください。
 
 旧構文の互換処理はありません。次の表に従って書き換えてください。
 

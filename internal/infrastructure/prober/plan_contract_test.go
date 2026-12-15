@@ -148,15 +148,19 @@ func FuzzCompiledPlansBuild(f *testing.F) {
 				return strings.HasPrefix(v, "-")
 			})
 
-			p, err := New(plan, "row#1")
-			if optionLike {
-				if err == nil {
-					t.Fatalf("%s: option-like operand built: %+v", plan.Method(), plan.Params())
-				}
+			// What this OS cannot send is New's to refuse (TestNewRefusesWhatThisOSCannotSend);
+			// here every plan is tried on every OS.
+			err = Check(plan)
+			if (err != nil) != optionLike {
+				t.Fatalf("%s: option-like=%v but Check(%+v) = %v",
+					plan.Method(), optionLike, plan.Params(), err)
+			}
 
+			if optionLike {
 				continue
 			}
 
+			p, err := build(plan, "row#1")
 			if err != nil {
 				t.Fatalf(
 					"%s: compiled plan %q did not build: %v",
