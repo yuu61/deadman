@@ -224,7 +224,7 @@ func (m Model) handleMonitoring(event monitoring.Event) (tea.Model, tea.Cmd) {
 	m = m.showProbing(out)
 
 	if out.Reload != nil {
-		m = m.showReload(*out.Reload)
+		m = m.showReload(out.Reload)
 	}
 
 	if out.Recorded != nil {
@@ -334,16 +334,19 @@ func (m Model) showLogHealth(err error) Model {
 // Interactive display preferences keep their live values (the operator may have
 // changed them with keys). The header's height follows the warnings, so the layout is
 // recomputed either way.
-func (m Model) showReload(r monitoring.ReloadOutcome) Model {
-	m.configWarns = diagnosticLines(r.Warnings)
-	m = m.composeWarnings()
-
-	if r.Applied {
+func (m Model) showReload(outcome monitoring.ReloadOutcome) Model {
+	switch r := outcome.(type) {
+	case monitoring.ReloadApplied:
+		m.configWarns = diagnosticLines(r.Warnings)
 		m = m.refreshRows()
 		m.visible = buildVisible(r.Display.Columns)
+	case monitoring.ReloadFailed:
+		m.configWarns = []string{reloadFailedLine(r.Reason)}
+	default:
+		// Unreachable: monitoring.ReloadOutcome is a closed set, each kind cased above.
 	}
 
-	m = m.recalcWidths().clampScroll()
+	m = m.composeWarnings().recalcWidths().clampScroll()
 
 	return m
 }

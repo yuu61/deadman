@@ -102,7 +102,10 @@ func TestPreparedTransferAndCancellationRace(t *testing.T) {
 		var workers sync.WaitGroup
 		workers.Go(cancel)
 
-		s.Update(event, time.Now())
+		// Whichever wins, a reload that was read is applied or not reported at all.
+		if out := s.Update(event, time.Now()); out.Reload != nil {
+			applied(t, out)
+		}
 
 		workers.Wait()
 		s.Close()

@@ -105,9 +105,7 @@ func TestReloadSeparatorBlankPreservesHistory(t *testing.T) {
 		src.cfg.Display.SeparatorBlank = enabled
 
 		out := reload(session)
-		if out.Reload == nil || !out.Reload.Applied {
-			t.Fatalf("reload failed: %+v", out.Reload)
-		}
+		applied(t, out)
 
 		position := 3
 		if enabled {

@@ -34,14 +34,9 @@ type TargetBuildFailed struct {
 	Reason string
 }
 
-// ReloadFailed is a reload whose config could not be read; the current targets go on.
-// Reason is the read error as written.
-type ReloadFailed struct{ Reason string }
-
 func (UnterminatedQuote) diagnostic() {}
 func (DroppedTokens) diagnostic()     {}
 func (TargetBuildFailed) diagnostic() {}
-func (ReloadFailed) diagnostic()      {}
 
 // noteWarnings reports what the parser had to guess on the config lines: an
 // unterminated quote, and tokens it could not route.

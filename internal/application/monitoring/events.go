@@ -27,14 +27,13 @@ type probeResult struct {
 	result            probe.Result
 }
 
-// reloadDone carries a reread config, prepared off the state owner, back to it. id is
-// the reload request it answers; only the latest request's result is applied. rows is
-// nil when the config could not be read.
+// reloadDone carries a reread config, prepared off the state owner, back to it, or the
+// error that kept it from being read. id is the reload request it answers; only the
+// latest request's result is applied.
 type reloadDone struct {
 	id     int
-	rows   *preparedRows
-	lines  []Line
-	loaded Loaded
+	reread rereadConfig
+	err    error
 }
 
 func (roundStart) monitoringEvent()  {}

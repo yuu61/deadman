@@ -51,10 +51,6 @@ func (w *sessionWork) release(ctx context.Context, rows []entry) {
 }
 
 func (w *sessionWork) prepared(rows *preparedRows) {
-	if rows == nil {
-		return
-	}
-
 	w.wg.Go(func() { <-rows.released })
 }
 

@@ -34,10 +34,7 @@ func TestColumnBreakBoundariesPreserveIdentityAndHistory(t *testing.T) {
 	}
 	src.cfg.Display.SeparatorBlank = true
 
-	out := reload(session)
-	if out.Reload == nil || !out.Reload.Applied {
-		t.Fatalf("reload failed: %+v", out.Reload)
-	}
+	applied(t, reload(session))
 
 	if got := monitoredRows(session.Table()); !reflect.DeepEqual(got, before) {
 		t.Error("split boundaries changed target identity, statistics or history")
@@ -56,9 +53,9 @@ func TestColumnBreakBoundariesPreserveIdentityAndHistory(t *testing.T) {
 
 	src.cfg.Lines = []config.Line{spec, spec}
 
-	out = reload(session)
-	if out.Reload == nil || !out.Reload.Applied ||
-		!reflect.DeepEqual(monitoredRows(session.Table()), before) {
+	applied(t, reload(session))
+
+	if !reflect.DeepEqual(monitoredRows(session.Table()), before) {
 		t.Error("removing split boundaries lost target history")
 	}
 }

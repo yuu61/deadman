@@ -83,6 +83,19 @@ func reload(s *Session) Transition {
 	return s.Update(event, time.Now())
 }
 
+// applied returns the outcome of a reload that was applied, failing the test when out
+// reports none or another.
+func applied(t *testing.T, out Transition) ReloadApplied {
+	t.Helper()
+
+	outcome, ok := out.Reload.(ReloadApplied)
+	if !ok {
+		t.Fatalf("reload outcome = %+v, want it applied", out.Reload)
+	}
+
+	return outcome
+}
+
 // logLine is one ResultLog.Log call as recordingLog saw it.
 type logLine struct {
 	id    string
@@ -167,14 +180,9 @@ func TestReloadFailureSurfacesWarning(t *testing.T) {
 	src.err = errors.New("open does-not-exist.conf: no such file or directory")
 	out := reload(s)
 
-	if out.Reload == nil || out.Reload.Applied {
-		t.Fatalf("reload outcome = %+v, want a failed, unapplied reload", out.Reload)
-	}
-
-	w := out.Reload.Warnings
-	if failed, ok := onlyWarning[ReloadFailed](w); !ok ||
+	if failed, ok := out.Reload.(ReloadFailed); !ok ||
 		!strings.Contains(failed.Reason, "does-not-exist.conf") {
-		t.Errorf("warnings = %v, want a single 'reload failed' entry naming the file", w)
+		t.Errorf("reload outcome = %+v, want a failure naming the file", out.Reload)
 	}
 
 	if s.gen != before || len(out.Tasks) != 0 {
@@ -236,9 +244,7 @@ func TestRejectedDuplicateDoesNotConsumeID(t *testing.T) {
 	src.cfg.Lines = append(src.cfg.Lines, src.cfg.Lines[0])
 	rejectFirst = true
 
-	if out := reload(s); out.Reload == nil || !out.Reload.Applied {
-		t.Fatal("reload was not applied")
-	}
+	applied(t, reload(s))
 
 	if len(s.gen.rows) != 1 {
 		t.Fatalf("built %d rows, want only the successful duplicate", len(s.gen.rows))
@@ -344,11 +350,11 @@ func TestReloadReplacesFixedPlaceholder(t *testing.T) {
 
 	bad = nil
 
-	out := reload(s)
-	if out.Reload == nil || !out.Reload.Applied || len(rejectedLines(s.Table())) != 0 ||
-		len(monitoredRows(s.Table())) != 1 ||
+	applied(t, reload(s))
+
+	if len(rejectedLines(s.Table())) != 0 || len(monitoredRows(s.Table())) != 1 ||
 		monitoredRows(s.Table())[0].Target.Len() != 0 {
-		t.Fatalf("fixed row: %+v", out.Reload)
+		t.Fatalf("fixed row: %+v", s.Table())
 	}
 }
 
@@ -390,8 +396,10 @@ func TestReloadCarriesOverStatsByKey(t *testing.T) {
 	}
 
 	out := reload(s)
-	if out.Reload == nil || !out.Reload.Applied || len(out.Tasks) != 1 {
-		t.Fatalf("reload = %+v, want it applied with the next round scheduled", out)
+	outcome := applied(t, out)
+
+	if len(out.Tasks) != 1 {
+		t.Fatalf("reload = %+v, want the next round scheduled", out)
 	}
 
 	got := s.gen.rows
@@ -420,8 +428,8 @@ func TestReloadCarriesOverStatsByKey(t *testing.T) {
 		t.Errorf("generation = %d, want %d", s.gen.id, oldGen+1)
 	}
 
-	if v, ok := out.Reload.Display.Columns["MIN"]; !ok || v {
-		t.Errorf("Columns = %v, want the reloaded config's MIN=off", out.Reload.Display.Columns)
+	if v, ok := outcome.Display.Columns["MIN"]; !ok || v {
+		t.Errorf("Columns = %v, want the reloaded config's MIN=off", outcome.Display.Columns)
 	}
 
 	if !slices.Equal(out.Inflight, []bool{false, false, false, false}) {

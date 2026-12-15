@@ -366,9 +366,7 @@ func TestFailedReloadRecomputesTheLayout(t *testing.T) {
 		t.Fatalf("staged viewport %+v top=%d, want a list scrolled to its end", vp, m.scrollTop)
 	}
 
-	m = m.showReload(monitoring.ReloadOutcome{
-		Warnings: []monitoring.Diagnostic{monitoring.ReloadFailed{Reason: "gone"}},
-	})
+	m = m.showReload(monitoring.ReloadFailed{Reason: "gone"})
 
 	want := m.recalcWidths().clampScroll()
 	if m.resW != want.resW || m.scrollTop != want.scrollTop ||
