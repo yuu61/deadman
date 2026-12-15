@@ -100,46 +100,56 @@ func compiled(t *testing.T, s probe.Spec) probe.Plan {
 	return plan
 }
 
-// sendCase is a plan and the OSes that cannot send it.
+// sendCase is a plan and which OSes cannot send it. It is asked of any OS, so a rule such
+// as "all but Linux" holds for the ones no list names.
 type sendCase struct {
 	name       string
 	spec       probe.Spec
-	unsendable []probe.OS
+	unsendable func(probe.OS) bool
 }
+
+func sentEverywhere(probe.OS) bool { return false }
+
+func unsentOffLinux(os probe.OS) bool { return os != probe.OSLinux && os != "android" }
+
+func unsentOnWindows(os probe.OS) bool { return os == probe.OSWindows }
 
 // sendCases has every method, and every option whose support depends on the OS.
 func sendCases() []sendCase {
-	offLinux := []probe.OS{probe.OSDarwin, probe.OSFreeBSD, probe.OSWindows}
 	direct := func(d probe.Direct) probe.Spec { return probe.Spec{Addr: "192.0.2.1", Params: d} }
 	with := func(p probe.Params) probe.Spec { return probe.Spec{Addr: "192.0.2.1", Params: p} }
 
 	return []sendCase{
-		{"direct", direct(probe.Direct{}), nil},
+		{"direct", direct(probe.Direct{}), sentEverywhere},
 		{
 			"direct size",
 			direct(probe.Direct{Echo: probe.EchoOptions{Size: probe.PayloadBytes(8972)}}),
-			nil,
+			sentEverywhere,
 		},
 		{
 			"direct df",
 			direct(probe.Direct{Echo: probe.EchoOptions{Size: probe.PayloadBytes(8972), DF: true}}),
-			offLinux,
+			unsentOffLinux,
 		},
 		{
 			"direct source address",
 			direct(probe.Direct{Source: probe.SourceAddr(netip.MustParseAddr("192.0.2.9"))}),
-			nil,
+			sentEverywhere,
 		},
 		{
 			"direct source interface",
 			direct(probe.Direct{Source: probe.SourceInterface("eth1")}),
-			[]probe.OS{probe.OSWindows},
+			unsentOnWindows,
 		},
-		{"nexthop", with(probe.Nexthop{Gateway: netip.MustParseAddr("192.0.2.254")}), offLinux},
-		{"netns", with(probe.Netns{Name: "ns"}), offLinux},
-		{"vrf", with(probe.VRF{Name: "v"}), offLinux},
-		{"tcp", with(probe.TCP{Port: probe.PortNumber(80)}), nil},
-		{"quic", with(probe.QUIC{}), nil},
+		{
+			"nexthop",
+			with(probe.Nexthop{Gateway: netip.MustParseAddr("192.0.2.254")}),
+			unsentOffLinux,
+		},
+		{"netns", with(probe.Netns{Name: "ns"}), unsentOffLinux},
+		{"vrf", with(probe.VRF{Name: "v"}), unsentOffLinux},
+		{"tcp", with(probe.TCP{Port: probe.PortNumber(80)}), sentEverywhere},
+		{"quic", with(probe.QUIC{}), sentEverywhere},
 		{
 			// The relay's ping takes the source and df, so this OS does not matter.
 			"ssh",
@@ -147,10 +157,10 @@ func sendCases() []sendCase {
 				Host: "jump", OS: probe.OSLinux, Source: probe.SourceInterface("eth1"),
 				Echo: probe.EchoOptions{DF: true},
 			}),
-			nil,
+			sentEverywhere,
 		},
-		{"routeros", with(probe.RouterOS{Host: "r", Username: "u", Password: "p"}), nil},
-		{"snmp", with(probe.SNMP{Host: "agent", Community: "c"}), nil},
+		{"routeros", with(probe.RouterOS{Host: "r", Username: "u", Password: "p"}), sentEverywhere},
+		{"snmp", with(probe.SNMP{Host: "agent", Community: "c"}), sentEverywhere},
 	}
 }
 
@@ -158,7 +168,11 @@ func sendCases() []sendCase {
 // is left to build.
 func TestUnsendableOn(t *testing.T) {
 	covered := map[probe.Method]bool{}
-	oses := []probe.OS{probe.OSLinux, "android", probe.OSDarwin, probe.OSFreeBSD, probe.OSWindows}
+	// The last ones are GOOS values hostOS passes through, not names the domain knows.
+	oses := []probe.OS{
+		probe.OSLinux, probe.OSDarwin, probe.OSFreeBSD, probe.OSWindows,
+		"android", "netbsd", "openbsd", "illumos",
+	}
 
 	for _, c := range sendCases() {
 		plan := compiled(t, c.spec)
@@ -166,7 +180,7 @@ func TestUnsendableOn(t *testing.T) {
 
 		for _, os := range oses {
 			err := unsendableOn(os, plan)
-			if want := slices.Contains(c.unsendable, os); (err != nil) != want {
+			if want := c.unsendable(os); (err != nil) != want {
 				t.Errorf("%s on %s: error %v, want one = %v", c.name, os, err, want)
 			}
 		}
@@ -191,7 +205,7 @@ func TestNewRefusesWhatThisOSCannotSend(t *testing.T) {
 		}
 
 		p, err := New(plan, "row#1")
-		if want := slices.Contains(c.unsendable, hostOS()); (err != nil) != want {
+		if want := c.unsendable(hostOS()); (err != nil) != want {
 			t.Errorf("%s on %s: New error %v, want one = %v", c.name, hostOS(), err, want)
 		}
 
