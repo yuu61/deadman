@@ -34,7 +34,6 @@ linters:
         - (github.com/yuu61/deadman/internal/infrastructure/prober.replyWaiter).close
         - (*golang.org/x/net/icmp.PacketConn).Close
         - (*github.com/gosnmp/gosnmp.GoSNMP).Close
-        - (*github.com/quic-go/quic-go.Conn).CloseWithError
         - golang.org/x/sys/unix.Close
 
     govet:
@@ -54,6 +53,16 @@ linters:
         # nonamedreturns を有効にしているため、名前付き戻り値を促す unnamedResult とは方針が衝突する。
         - unnamedResult
       settings:
+        # 既定では見逃す形も検査する: 引数以外の大文字のローカル名、両側が単純な else if、
+        # 32bit と 64bit で幅が変わる型を切り詰める比較、レシーバの不要な間接参照。
+        captLocal:
+          paramsOnly: false
+        elseif:
+          skipBalanced: false
+        truncateCmp:
+          skipArchDependent: false
+        underef:
+          skipRecvDeref: false
         hugeParam:
           # 既定の 80 バイトは、値で持ち回す値オブジェクト (probe.Plan など) まで拾う。
           # 値渡しは nil の危険がなく、読み手へ切り離したコピーを渡す方針にも沿う。
@@ -74,9 +83,11 @@ linters:
         - all
 
     forbidigo:
+      # 識別子を型で解決して照合する。別名で import した time でも拾い、time.Ticker の利用は拾わない。
+      analyze-types: true
       forbid:
-        - pattern: 'time\.Sleep'
-        - pattern: 'time\.Tick'
+        - pattern: '^time\.Sleep$'
+        - pattern: '^time\.Tick$'
         # Bubble Tea が端末を握るので、標準出力への直接の書き込みは画面を壊す。
         - pattern: '^(fmt\.Print(|f|ln)|print|println)$'
         - pattern: '^log\.(Print|Fatal|Panic)(|f|ln)$'
@@ -102,10 +113,11 @@ linters:
           disabled: true
         - name: bare-return
           disabled: true
-        # ProbeWarning と5種類の診断型を、選択規則と同じファイルに置く。
-        # このルールは interface も数えるため、上限を6にする。
-        - name: max-public-structs
-          arguments: [6]
+        # 引数が無いと検査しない流儀のうち、コードがすでに揃っているスライスの作り方を固定する。
+        # map の作り方は揃っていないので縛らない。引数の型の繰り返し (enforce-repeated-arg-type-style) は
+        # gofumpt の group-params と gocritic の paramTypeCombine が見る。
+        - name: enforce-slice-style
+          arguments: ["literal"]
 
     # --- 複雑度・サイズ系 (厳しいが現実的な値。必要に応じて緩める) ---
     cyclop:
@@ -131,6 +143,7 @@ linters:
     # --- エラー・型まわり ---
     errchkjson:
       check-error-free-encoding: true
+      report-no-exported: true
     errorlint:
       errorf: true
       asserts: true
@@ -162,11 +175,8 @@ linters:
     # プローブ・設定・ポートなど、意図して interface を返す箇所だけを許す。新しい interface 返しは報告される。
     ireturn:
       allow:
-        - anon
         - error
-        - empty
         - stdlib
-        - generic
         - ^github\.com/yuu61/deadman/internal/domain/probe\.(Params|Pinger)$
         - ^github\.com/yuu61/deadman/internal/application/config\.Line$
         - ^github\.com/yuu61/deadman/internal/application/config\.Setting$
@@ -192,16 +202,6 @@ linters:
       ignore-type-assert-ok: true
       ignore-map-index-ok: true
       ignore-chan-recv-ok: true
-      ignore-names:
-        - err
-        - ok
-        - id
-        - ip
-        - fd
-        - tc
-        - tt
-        - wg
-        - mu
     embeddedstructfieldcheck:
       empty-line: true
       forbid-mutex: true
@@ -241,6 +241,8 @@ linters:
     # そのまま通す開いた列挙で (対象の os= は Compile が 4 つに限る)、
     # FamilyUnknown は解決時に決まるので、引き表 (sourceFlags・familyNetworks) は部分的であることが
     # 意図で、テストが網羅を保証している。
+    # typeswitch も対象にしない: 閉じた型のマーカーメソッドは値レシーバなので、値型の case が揃っていても
+    # *T の case まで求める。閉じた型の型 switch の網羅は gochecksumtype が見る。
     exhaustive:
       default-signifies-exhaustive: false
     # 閉じた型 (//sumtype:decl の probe.Params / monitoring.Line / monitoring.Diagnostic) の型 switch も、
@@ -251,6 +253,48 @@ linters:
     gochecksumtype:
       default-signifies-exhaustive: false
       include-shared-interfaces: true
+
+    # --- 既定では省く形も検査する opt-in ---
+    usestdlibvars:
+      time-date-month: true
+      time-weekday: true
+      time-month: true
+      time-layout: true
+      crypto-hash: true
+      default-rpc-path: true
+      sql-isolation-level: true
+      tls-signature-scheme: true
+      constant-kind: true
+    # RouterOS の REST は接続を使い回すので、応答の本文を読み切ったかも見る。
+    bodyclose:
+      check-consumption: true
+    copyloopvar:
+      check-alias: true
+    ineffassign:
+      check-escaping-errors: true
+    nilnil:
+      only-two: false
+    recvcheck:
+      disable-builtin: true
+    tagalign:
+      strict: true
+    asasalint:
+      use-builtin-exclusions: false
+    canonicalheader:
+      use-default-exclusions: false
+    # Go の版と実行時の振る舞いは go 行だけで決める。開発ツールは Makefile の go install で入れる。
+    gomoddirectives:
+      toolchain-forbidden: true
+      tool-forbidden: true
+      go-debug-forbidden: true
+      check-module-path: true
+    # basic に加え、使われないリンクの禁止と標準ライブラリへのリンクを求める。次は別のリンターと同じ検査
+    # なので入れない: max-len は lll、require-pkg-doc は revive の package-comments と staticcheck の
+    # ST1000、require-doc は revive の exported。
+    godoclint:
+      enable:
+        - no-unused-link
+        - require-stdlib-doclink
 
     # depguard はポリシー指定が必須。
     # デフォルトのままだと「標準ライブラリ以外すべて禁止」になり自前パッケージも弾かれるため、非推奨パッケージのみを禁止するdenyリスト方式 (lax: それ以外は許可) にする。
@@ -357,10 +401,10 @@ linters:
   exclusions:
     generated: lax
     rules:
-      # 設定の閉じた型と全ケースは同じファイルで見渡せるようにする。
-      # Line / Setting はそれぞれ 7 つの公開型を持つため、この 2 ファイルだけ上限の例外にする。
+      # 設定の閉じた型 Line とその 6 つの公開 struct は、同じファイルで見渡せるようにする。
+      # このファイルだけ上限 (5) の例外にする。
       - linters: [revive]
-        path: ^internal/application/config/(lines|setting)\.go$
+        path: ^internal/application/config/lines\.go$
         text: '^max-public-structs:'
       # Windows の Job Object API は型付き構造体を uintptr で受け取る。OS へ渡す
       # 実在する構造体のアドレスと sizeof だけで、ポインタ演算や寿命外の参照はしない。
@@ -393,8 +437,8 @@ linters:
         path: internal/presentation/resultbar/bar\.go
         text: '^barSets is a global variable$'
       - linters: [gochecknoglobals]
-        path: internal/presentation/tui/(columns|prefs|styles)\.go
-        text: '^(precisionModes|structuralCols|statColumns|logFactors|scaleSteps|styleBold|styleDown|styleFail|rttStyles) is a global variable$'
+        path: internal/presentation/tui/(columns|prefs)\.go
+        text: '^(precisionModes|structuralCols|statColumns|logFactors|scaleSteps) is a global variable$'
       - linters: [gochecknoglobals]
         path: internal/infrastructure/configfile/(parse|probe)\.go
         text: '^(directives|readers) is a global variable$'

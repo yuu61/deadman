@@ -49,7 +49,7 @@ type flagValues struct {
 
 // cliOption is one option: its long name and, if it has one, its short name, both naming
 // the same flag. define registers it under name with usage. A backquoted word in usage
-// names the option's value in -h, as flag.UnquoteUsage reads it.
+// names the option's value in -h, as [flag.UnquoteUsage] reads it.
 type cliOption struct {
 	short, long string
 	usage       string
@@ -390,7 +390,7 @@ func runWithOptions(parent context.Context, m tui.Model, options ...tea.ProgramO
 // draw without colors spelled as NO_COLOR=1. Colors go off for any non-empty NO_COLOR
 // (no-color.org), and for CLICOLOR=0 unless CLICOLOR_FORCE is set to other than 0
 // (bixense.com/clicolors), as termenv judged in v1. colorprofile reads NO_COLOR with
-// strconv.ParseBool, so "yes" or "0" would leave colors on, and ignores CLICOLOR=0.
+// [strconv.ParseBool], so "yes" or "0" would leave colors on, and ignores CLICOLOR=0.
 func teaEnviron(env []string) []string {
 	force := envValue(env, "CLICOLOR_FORCE")
 	colorOff := envValue(env, "NO_COLOR") != "" ||

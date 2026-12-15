@@ -58,7 +58,7 @@ func (p *icmpPinger) sendPortable(ctx context.Context) probe.Result {
 }
 
 // portableICMPResult distinguishes an echo that got no answer from a probe that
-// never sent one. pro-bing returns context.DeadlineExceeded when our outer timer
+// never sent one. pro-bing returns [context.DeadlineExceeded] when our outer timer
 // fires first, even when its own response timer would soon report normal loss.
 func portableICMPResult(err error, st *probing.Statistics) probe.Result {
 	if st.PacketsRecv > 0 {

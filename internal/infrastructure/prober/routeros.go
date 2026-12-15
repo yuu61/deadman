@@ -19,7 +19,7 @@ import (
 )
 
 // routerOSPinger pings via the RouterOS REST API (POST /rest/ping). It uses only
-// the standard library. RouterOS returns its fields as strings. The http.Client is
+// the standard library. RouterOS returns its fields as strings. The [http.Client] is
 // built once and reused across every probe: a fresh client/transport per Send
 // leaks the idle keep-alive connection (and its goroutines) into a discarded
 // transport each round.
@@ -39,7 +39,7 @@ type routerOSPinger struct {
 const routerOSTimeout = 5 * time.Second
 
 // routerOSIdleTimeout bounds how long a keep-alive connection to the router idles, as
-// http.DefaultTransport's does. Close already closes the idle ones and every one that
+// [http.DefaultTransport]'s does. Close already closes the idle ones and every one that
 // goes idle after it; this also bounds a connection nothing will close otherwise.
 const routerOSIdleTimeout = 90 * time.Second
 
@@ -76,7 +76,7 @@ func newRouterOSPinger(dest probe.Destination, r probe.RouterOS) (probe.Pinger, 
 }
 
 // routerOSAuthority is the URL authority of the router's API: its host, an IPv6 address
-// in brackets with an unescaped zone for url.URL to encode (RFC 6874).
+// in brackets with an unescaped zone for [url.URL] to encode (RFC 6874).
 // The port is included unless it is the scheme's default.
 func routerOSAuthority(r probe.RouterOS) string {
 	port := r.Port.String()

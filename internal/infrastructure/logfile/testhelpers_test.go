@@ -10,7 +10,7 @@ import (
 
 // testTime is the fixed instant used across the log tests so written timestamps are
 // deterministic.
-var testTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+var testTime = time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 
 // readLogLines reads <dir>/<name> and returns each non-empty line split into fields
 // (<date> <time> <status> <rtt> <avg> <snt>).

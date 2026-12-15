@@ -39,7 +39,7 @@ var errAddrFamily = errors.New("ping: address family mismatch")
 //
 // It replaces the portable pro-bing path (icmp_other.go) on Linux for one reason: RTT
 // accuracy. pro-bing receives the echo reply on a dedicated goroutine, hands the packet
-// to its run loop over a channel, and only then reads time.Now() as the receive instant
+// to its run loop over a channel, and only then reads [time.Now] as the receive instant
 // — so every RTT carries the goroutine-wakeup + channel-hop latency, which dominates on
 // a quiet LAN/loopback target and inflates AVG/JIT far above the true network RTT (MIN
 // stays near the floor; AVG and JIT balloon).
@@ -237,7 +237,7 @@ func (f icmpFamily) egressControl(ifIndex int) []byte {
 	return (&ipv6.ControlMessage{IfIndex: ifIndex}).Marshal()
 }
 
-// icmpConn is the poller-registered socket a probe sends and receives on: the os.File
+// icmpConn is the poller-registered socket a probe sends and receives on: the [os.File]
 // (the caller closes it), its RawConn, and the per-send egress control message.
 type icmpConn struct {
 	f         *os.File
@@ -284,7 +284,7 @@ func dialICMP(fam icmpFamily, sockType int, source probe.Source, id int) (icmpCo
 
 // openICMPSocket opens a nonblocking ICMP socket for fam, with the given socket type (raw
 // or datagram), enabling the kernel RX timestamp. The recv timeout
-// is armed via the os.File read deadline in Send, not here.
+// is armed via the [os.File] read deadline in Send, not here.
 func openICMPSocket(fam icmpFamily, sockType int) (int, error) {
 	fd, err := unix.Socket(fam.domain, sockType|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, fam.proto)
 	if err != nil {
@@ -400,7 +400,7 @@ func (pr icmpProbe) recv(rc syscall.RawConn, peer net.IP, tSend time.Time) probe
 
 // awaitReply reads through the runtime poller until this probe's echo reply arrives, and
 // returns its RTT in milliseconds, skipping foreign ICMP (raw fan-out). It returns the
-// error that ended the wait instead: os.ErrDeadlineExceeded once the os.File read deadline
+// error that ended the wait instead: [os.ErrDeadlineExceeded] once the [os.File] read deadline
 // passed. A parked read holds no OS thread, and the absolute deadline bounds the loop even
 // under continuous ICMP. The forced (nexthop) probe waits for its reply here too, so both
 // measure an RTT the same way.

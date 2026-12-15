@@ -310,7 +310,7 @@ func neighbor(m *syscall.NetlinkMessage) (unix.NdMsg, bool) {
 }
 
 // neighMAC walks the rtattrs of one neighbor message and returns its link-layer
-// address when NDA_DST matches ip. syscall.ParseNetlinkRouteAttr does not handle
+// address when NDA_DST matches ip. [syscall.ParseNetlinkRouteAttr] does not handle
 // neighbor messages, so the attributes are walked by hand: each is a uint16 length,
 // a uint16 type, the payload, then padding to a 4-byte boundary.
 func neighMAC(attrs []byte, ip net.IP) (net.HardwareAddr, bool) {

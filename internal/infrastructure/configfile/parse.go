@@ -242,7 +242,7 @@ func stripComment(line string) string {
 //
 // The surrounding quotes are removed and whitespace inside them is preserved;
 // quoting works mid-token too (key="/a b" yields key=/a b). It replaces
-// strings.Fields and behaves identically for unquoted input. stripComment is
+// [strings.Fields] and behaves identically for unquoted input. stripComment is
 // quote-aware, so quotes DO protect a '#'/';#' comment marker inside a value. Only
 // the double quote is special; a single quote is a literal character.
 //

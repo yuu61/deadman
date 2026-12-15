@@ -65,7 +65,7 @@ func newRouterOSFromParams(t *testing.T, r probe.RouterOS) *routerOSPinger {
 }
 
 // The REST URL names the relay's host, an IPv6 address in brackets with a zone's '%'
-// escaped, or url.Parse rejects it ("invalid port") and every probe fails; and its port
+// escaped, or [url.Parse] rejects it ("invalid port") and every probe fails; and its port
 // only when that is not the scheme's default.
 func TestRouterOSURLBracketsIPv6(t *testing.T) {
 	cases := []struct {
