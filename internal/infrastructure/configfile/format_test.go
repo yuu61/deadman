@@ -319,6 +319,9 @@ func assertSameConfig(t *testing.T, before, after string) {
 	}
 }
 
+// replaced counts the U+FFFD written in s, not the bytes that merely decode to it.
+func replaced(s string) int { return strings.Count(s, string(utf8.RuneError)) }
+
 func FuzzFormatPreservesConfig(f *testing.F) {
 	for _, seed := range []string{
 		"h 192.0.2.1\n", "--- ;　# label\n", "  # comment\n", "scale NaN\n",
@@ -343,8 +346,8 @@ func FuzzFormatPreservesConfig(f *testing.F) {
 		assertSameConfig(t, input, formatted)
 
 		// The parser reads a byte that is not UTF-8 as U+FFFD, so the comparison above
-		// cannot tell the two apart.
-		if utf8.ValidString(input) != utf8.ValidString(formatted) {
+		// cannot tell the two apart. Formatting writes no U+FFFD of its own.
+		if replaced(input) != replaced(formatted) {
 			t.Fatalf("formatting changed bytes that are not UTF-8: %q -> %q", input, formatted)
 		}
 
