@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"runtime"
 	"strings"
@@ -23,6 +24,11 @@ const (
 	logDirPerm  os.FileMode = 0o750
 	logFilePerm os.FileMode = 0o600
 )
+
+// createAttempts bounds how often a file is opened for an append while the open says it
+// does not exist. The second open has always succeeded after a race on macOS; some names
+// can never be created, such as a symlink into a missing directory.
+const createAttempts = 3
 
 // indexFile lists which row each log file is for: a line "<file>\t<name>\t<address>" is
 // appended the first time a run logs the row, and again whenever its name or address
@@ -71,20 +77,25 @@ type listing struct{ name, addr string }
 // directory is checked against the configured path before each write, and reopened
 // when removed or replaced. Index listings belong to that open directory only.
 type logStore struct {
-	dir    string
-	root   *os.Root
-	lock   *logLock
-	files  map[string]string  // row ID -> its log file's name.
-	listed map[string]listing // row ID -> what the index says of it.
-	ends   map[string]int64   // last complete file lengths, checked under the file lock.
+	dir      string
+	root     *os.Root
+	lock     *logLock
+	openFile openFileFunc
+	files    map[string]string  // row ID -> its log file's name.
+	listed   map[string]listing // row ID -> what the index says of it.
+	ends     map[string]int64   // last complete file lengths, checked under the file lock.
 }
+
+// openFileFunc is [os.Root.OpenFile], which tests replace to make an open fail.
+type openFileFunc func(root *os.Root, name string, flag int, perm os.FileMode) (*os.File, error)
 
 func newLogStore(dir string) *logStore {
 	return &logStore{
-		dir:    dir,
-		files:  make(map[string]string),
-		listed: make(map[string]listing),
-		ends:   make(map[string]int64),
+		dir:      dir,
+		openFile: (*os.Root).OpenFile,
+		files:    make(map[string]string),
+		listed:   make(map[string]listing),
+		ends:     make(map[string]int64),
 	}
 }
 
@@ -235,7 +246,7 @@ func openLogRoot(dir string) (*os.Root, error) {
 
 // append appends text to a file inside the open directory.
 func (s *logStore) append(name, text string) error {
-	f, err := s.root.OpenFile(name, os.O_CREATE|os.O_WRONLY, logFilePerm)
+	f, err := s.openOrCreate(name)
 	if err != nil {
 		return err
 	}
@@ -257,6 +268,27 @@ func (s *logStore) append(name, text string) error {
 	s.ends[name] = end
 
 	return nil
+}
+
+// openOrCreate opens a file inside the open directory for writing, creating it if missing.
+// When two deadman instances create the same file at once, openat on macOS can fail all but
+// one of them with ENOENT even though it is asked to create the file, so the open is
+// repeated: nothing has been written yet. In a removed directory every attempt fails the
+// same way, and write then reopens the directory.
+func (s *logStore) openOrCreate(name string) (*os.File, error) {
+	var (
+		f   *os.File
+		err error
+	)
+
+	for range createAttempts {
+		f, err = s.openFile(s.root, name, os.O_CREATE|os.O_WRONLY, logFilePerm)
+		if !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+	}
+
+	return f, err
 }
 
 // appendError distinguishes an attempted write from an open/directory failure.
