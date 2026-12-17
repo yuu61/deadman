@@ -46,7 +46,30 @@ func unsendableDirectOn(os probe.OS, d probe.Direct) error {
 		return errInterfaceSource
 	}
 
+	// On the BSDs, x/net builds no IPv4 packet-info control message, so the egress
+	// interface is silently ignored for IPv4 (and for a name that may resolve to
+	// IPv4). IPv6 packet info exists there, so an IPv6 probe keeps the interface.
+	if _, named := d.Source.Interface(); named && d.Family != probe.FamilyIPv6 &&
+		bsdWithoutIPv4PacketInfo(os) {
+		return fmt.Errorf(
+			"direct source=INTERFACE is not supported for IPv4 on %s; "+
+				"write the interface's address", os)
+	}
+
 	return nil
+}
+
+// bsdWithoutIPv4PacketInfo reports whether os is a BSD whose x/net ipv4 package has no
+// packet-info control message. FreeBSD arrives under its canonical name; the others
+// pass through hostOS as their GOOS. Darwin is not listed: whether its kernel honors
+// the message is still unconfirmed, so it is not refused yet.
+func bsdWithoutIPv4PacketInfo(os probe.OS) bool {
+	switch os {
+	case probe.OSFreeBSD, "netbsd", "openbsd", "dragonfly":
+		return true
+	default:
+		return false
+	}
 }
 
 // linuxBuild reports whether os runs the files built for Linux, which Android does too.
