@@ -114,6 +114,17 @@ func unsentOffLinux(os probe.OS) bool { return os != probe.OSLinux && os != "and
 
 func unsentOnWindows(os probe.OS) bool { return os == probe.OSWindows }
 
+// unsentOnWindowsAndBSD is an interface source the OS cannot honor: Windows has no
+// control message at all, and the BSDs none for IPv4.
+func unsentOnWindowsAndBSD(os probe.OS) bool {
+	switch os {
+	case probe.OSWindows, probe.OSFreeBSD, "netbsd", "openbsd", "dragonfly":
+		return true
+	default:
+		return false
+	}
+}
+
 // sendCases has every method, and every option whose support depends on the OS.
 func sendCases() []sendCase {
 	direct := func(d probe.Direct) probe.Spec { return probe.Spec{Addr: "192.0.2.1", Params: d} }
@@ -137,8 +148,28 @@ func sendCases() []sendCase {
 			sentEverywhere,
 		},
 		{
+			// An IPv4 literal: the BSDs would silently ignore the interface.
 			"direct source interface",
 			direct(probe.Direct{Source: probe.SourceInterface("eth1")}),
+			unsentOnWindowsAndBSD,
+		},
+		{
+			// A name without resolve_family may resolve to IPv4, so the BSDs refuse
+			// it too.
+			"direct source interface name",
+			probe.Spec{
+				Addr:   "example.com",
+				Params: probe.Direct{Source: probe.SourceInterface("eth1")},
+			},
+			unsentOnWindowsAndBSD,
+		},
+		{
+			// IPv6 packet info exists on the BSDs, so only Windows refuses it.
+			"direct source interface ipv6",
+			probe.Spec{
+				Addr:   "2001:db8::1",
+				Params: probe.Direct{Source: probe.SourceInterface("eth1")},
+			},
 			unsentOnWindows,
 		},
 		{
@@ -171,7 +202,7 @@ func TestUnsendableOn(t *testing.T) {
 	// The last ones are GOOS values hostOS passes through, not names the domain knows.
 	oses := []probe.OS{
 		probe.OSLinux, probe.OSDarwin, probe.OSFreeBSD, probe.OSWindows,
-		"android", "netbsd", "openbsd", "illumos",
+		"android", "netbsd", "openbsd", "dragonfly", "illumos",
 	}
 
 	for _, c := range sendCases() {
