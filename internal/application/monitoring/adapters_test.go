@@ -64,7 +64,9 @@ func TestUnreceivedReloadFollowsLifetime(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			src.cfg.Lines = []config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}
+			src.cfg.Lines = []config.Line{
+				config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+			}
 			// A reload canceled while it builds reports nothing; its adapters are
 			// released all the same.
 			event, reported := s.Reload()()
@@ -96,7 +98,9 @@ func TestPreparedTransferAndCancellationRace(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		src.cfg.Lines = []config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}
+		src.cfg.Lines = []config.Line{
+			config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+		}
 		event := mustEvent(t, s.Reload())
 
 		var workers sync.WaitGroup

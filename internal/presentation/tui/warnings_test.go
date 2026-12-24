@@ -14,6 +14,7 @@ import (
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/application/monitoring"
 	"github.com/yuu61/deadman/internal/domain/monitor"
+	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
 // A header with room for one line shows the first warning and how many there are, rather
@@ -97,7 +98,10 @@ func (droppingLog) Log(monitor.Reading, time.Time) bool { return false }
 
 // A result line the log drops raises a header warning with the running count.
 func TestDroppedLogLinesAreShown(t *testing.T) {
-	src := sourceOf([]config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}, testOptions{})
+	src := sourceOf(
+		[]config.Line{config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}}},
+		testOptions{},
+	)
 	r := newReplies()
 	svc := monitoring.NewService(monitoring.Ports{
 		NewPinger:  r.pinger,
@@ -126,7 +130,10 @@ func (failedLog) Log(monitor.Reading, time.Time) bool { return true }
 func (failedLog) Err() error                          { return errors.New("disk full") }
 
 func TestLogStorageFailureIsShownAndSurvivesReload(t *testing.T) {
-	src := sourceOf([]config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}, testOptions{})
+	src := sourceOf(
+		[]config.Line{config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}}},
+		testOptions{},
+	)
 	replies := newReplies()
 	svc := monitoring.NewService(monitoring.Ports{
 		NewPinger:  replies.pinger,
@@ -167,7 +174,10 @@ func (l recoveringLog) Err() error {
 // The header follows the log's status: a failure while it lasts, then — once the log
 // writes again — that it failed earlier, since the log lacks the lines of that time.
 func TestLogStorageRecoveryIsShown(t *testing.T) {
-	src := sourceOf([]config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}, testOptions{})
+	src := sourceOf(
+		[]config.Line{config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}}},
+		testOptions{},
+	)
 	replies := newReplies()
 	healed := new(atomic.Bool)
 	svc := monitoring.NewService(monitoring.Ports{

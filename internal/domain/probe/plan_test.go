@@ -21,6 +21,7 @@ func mustCompile(t *testing.T, s Spec) Plan {
 func TestCompileRejectsInvalidConditions(t *testing.T) {
 	for _, s := range []Spec{
 		{},
+		{Addr: "host"},
 		{Addr: "host", Params: TCP{}},
 		{Addr: "host", Params: TCP{Port: PortNumber(0)}},
 		{Addr: "host", Params: TCP{Port: PortNumber(65536)}},
@@ -422,11 +423,11 @@ func TestCompileRejectsTargetsTheToolCannotCarry(t *testing.T) {
 		"snmp bracketed agent port":   {Addr: "192.0.2.1", Params: SNMP{Host: "[::1]:161", Community: "c"}},
 		"snmp agent over tcp":         {Addr: "192.0.2.1", Params: SNMP{Host: "tcp:agent", Community: "c"}},
 		"snmp agent not a host":       {Addr: "192.0.2.1", Params: SNMP{Host: "agent|1", Community: "c"}},
-		"zoned IPv4-mapped literal":   {Addr: "::ffff:192.0.2.1%eth0"},
-		"zoned padded mapped literal": {Addr: "::ffff:192.000.002.001%eth0"},
-		"name with a space":           {Addr: "web 1"},
-		"name with a wide space":      {Addr: "web\u30001"},
-		"name with a control":         {Addr: "web\x1b[1m"},
+		"zoned IPv4-mapped literal":   {Addr: "::ffff:192.0.2.1%eth0", Params: Direct{}},
+		"zoned padded mapped literal": {Addr: "::ffff:192.000.002.001%eth0", Params: Direct{}},
+		"name with a space":           {Addr: "web 1", Params: Direct{}},
+		"name with a wide space":      {Addr: "web\u30001", Params: Direct{}},
+		"name with a control":         {Addr: "web\x1b[1m", Params: Direct{}},
 		"quic name with a tab":        {Addr: "web\t1", Params: QUIC{}},
 		"ssh relay with a space": {Addr: "192.0.2.1", Params: SSH{
 			Host: "jump host", OS: OSLinux,
@@ -446,7 +447,7 @@ func TestCompileRejectsTargetsTheToolCannotCarry(t *testing.T) {
 		"snmp IPv6 literal":       {Addr: "2001:db8::1", Params: agent},
 		"snmp IPv6 agent":         {Addr: "192.0.2.1", Params: SNMP{Host: "2001:db8::161", Community: "c"}},
 		"snmp zoned agent":        {Addr: "192.0.2.1", Params: SNMP{Host: "fe80::161%eth0", Community: "c"}},
-		"internationalized name":  {Addr: "bücher.example"},
+		"internationalized name":  {Addr: "bücher.example", Params: Direct{}},
 		"ssh relay with a user":   {Addr: "192.0.2.1", Params: SSH{Host: "ops@jump", OS: OSLinux}},
 	} {
 		_, err := Compile(s)
@@ -470,10 +471,10 @@ func TestCompileCanonicalizesLiteralTargets(t *testing.T) {
 		{"::ffff:192.0.2.1", "192.0.2.1", TCP{Port: PortNumber(80)}},
 		{"192.000.002.001", "192.0.2.1", jump},
 		{"008.008.008.008", "8.8.8.8", TCP{Port: PortNumber(80)}},
-		{"::ffff:192.000.002.001", "192.0.2.1", nil},
-		{"2001:DB8:0::1", "2001:db8::1", nil},
-		{"FE80::1%eth0", "fe80::1%eth0", nil},
-		{"Example.COM", "Example.COM", nil},
+		{"::ffff:192.000.002.001", "192.0.2.1", Direct{}},
+		{"2001:DB8:0::1", "2001:db8::1", Direct{}},
+		{"FE80::1%eth0", "fe80::1%eth0", Direct{}},
+		{"Example.COM", "Example.COM", Direct{}},
 	} {
 		written := mustCompile(t, Spec{Addr: c.written, Params: c.params})
 		canonical := mustCompile(t, Spec{Addr: c.want, Params: c.params})

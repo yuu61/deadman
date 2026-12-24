@@ -20,7 +20,7 @@ func TestSeparatorBlank(t *testing.T) {
 			name: "skip leading separator",
 			lines: []config.Line{
 				config.Separator{Label: "First"},
-				config.Target{Name: "host", Addr: "192.0.2.1"},
+				config.Target{Name: "host", Addr: "192.0.2.1", Params: probe.Direct{}},
 				config.Separator{Label: "Second"},
 			},
 			enabled: true,
@@ -29,7 +29,7 @@ func TestSeparatorBlank(t *testing.T) {
 		{
 			name: "first separator after a target",
 			lines: []config.Line{
-				config.Target{Name: "host", Addr: "192.0.2.1"}, config.Separator{},
+				config.Target{Name: "host", Addr: "192.0.2.1", Params: probe.Direct{}}, config.Separator{},
 			},
 			enabled: true,
 			want:    []Line{Monitored{}, Blank{}, Separator{}},
@@ -43,7 +43,7 @@ func TestSeparatorBlank(t *testing.T) {
 		{
 			name: "preserve existing blanks",
 			lines: []config.Line{
-				config.Target{Name: "host", Addr: "192.0.2.1"},
+				config.Target{Name: "host", Addr: "192.0.2.1", Params: probe.Direct{}},
 				config.Blank{},
 				config.Blank{},
 				config.Separator{},
@@ -86,7 +86,7 @@ func TestSeparatorBlank(t *testing.T) {
 }
 
 func TestReloadSeparatorBlankPreservesHistory(t *testing.T) {
-	spec := config.Target{Name: "host", Addr: "192.0.2.1"}
+	spec := config.Target{Name: "host", Addr: "192.0.2.1", Params: probe.Direct{}}
 	src := source(config.Separator{}, spec, config.Separator{}, spec)
 	svc := NewService(Ports{NewPinger: fakePingers(nil), LoadConfig: src.load, Host: capable})
 
