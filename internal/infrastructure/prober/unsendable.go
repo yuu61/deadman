@@ -41,7 +41,7 @@ func unsendableDirectOn(os probe.OS, d probe.Direct) error {
 		return fmt.Errorf("direct df is not supported on %s", os)
 	}
 
-	// x/net implements no control message on Windows, so pro-bing cannot set the egress.
+	// x/net implements no control message on Windows, so nothing can set the egress.
 	if _, named := d.Source.Interface(); named && os == probe.OSWindows {
 		return errInterfaceSource
 	}

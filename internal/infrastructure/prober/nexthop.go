@@ -12,12 +12,11 @@ import (
 )
 
 // The next-hop pinger forces a direct ICMP probe out through a chosen gateway
-// (next-hop) instead of letting the kernel pick the route. Neither pro-bing nor a
-// plain IP raw socket can override the next-hop (the kernel routes by destination
-// IP), and mutating the routing table races with concurrent probes. The only
-// clean, stateless way is to send the frame at L2 addressed to the gateway's MAC
-// (see linkTransport); the reply returns by ordinary routing and is read back on a
-// raw ICMP socket (see echoFamily).
+// (next-hop) instead of letting the kernel pick the route. A plain IP raw socket cannot
+// override the next-hop (the kernel routes by destination IP), and mutating the routing
+// table races with concurrent probes. The only clean, stateless way is to send the frame
+// at L2 addressed to the gateway's MAC (see linkTransport); the reply returns by ordinary
+// routing and is read back on a raw ICMP socket (see echoFamily).
 //
 // The address-family work sits behind one seam, echoFamily: build the ICMP echo,
 // open the raw listener, match the reply. Both families are implemented — IPv4 over

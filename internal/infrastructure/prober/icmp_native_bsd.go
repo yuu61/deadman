@@ -13,12 +13,10 @@ import (
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
 	"golang.org/x/sys/unix"
-
-	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-const nativeBSDEcho = true
-
+// listenNativeEcho opens the socket itself rather than through x/net, whose sockets keep the
+// default buffers: BSD ones may be too small for a jumbo echo (growICMPSocketBuffers).
 func (p *icmpPinger) listenNativeEcho(dest *net.IPAddr) (*nativeEchoConn, error) {
 	fd, err := p.nativeEchoSocket(dest)
 	if err != nil {
@@ -48,20 +46,6 @@ func (p *icmpPinger) listenNativeEcho(dest *net.IPAddr) (*nativeEchoConn, error)
 	}
 
 	return native, nil
-}
-
-func nativeEchoInterface(source probe.Source) (int, error) {
-	name, ok := source.Interface()
-	if !ok {
-		return 0, nil
-	}
-
-	iface, err := net.InterfaceByName(name)
-	if err != nil {
-		return 0, fmt.Errorf("ICMP source interface: %w", err)
-	}
-
-	return iface.Index, nil
 }
 
 func (p *icmpPinger) nativeEchoSocket(dest *net.IPAddr) (int, error) {

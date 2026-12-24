@@ -61,19 +61,6 @@ func echoReceiveSize(payload int) int {
 	return max(recvBufSize, payload+headerRoom)
 }
 
-// bsdRawSpace is the smallest default send and receive space of a BSD raw ICMP socket:
-// RIPSNDQ and RIPRCVQ are 8192 bytes in Darwin, OpenBSD, NetBSD and DragonFly (netinet/raw_ip.c),
-// and RIPV6SNDQ is 8192 in OpenBSD and NetBSD. FreeBSD's rip_sendspace is 9216. An echo that
-// does not fit is refused on send or dropped on receive, and pro-bing cannot grow the space.
-const bsdRawSpace = 8192
-
-// needsNativeEcho reports whether a direct row needs the native echo path instead of the
-// default one (pro-bing, or sendScoped for a zoned source): on a BSD, an echo too big for a
-// raw socket's default space. A do-not-fragment echo is sent only by Linux's own Send.
-func needsNativeEcho(echo probe.EchoOptions, bsd bool) bool {
-	return bsd && echoReceiveSize(echo.Size.Bytes()) > bsdRawSpace
-}
-
 // echoSocketBufferSize also reserves kernel address/control data and room for a
 // request and reply to be queued together on an unfiltered raw loopback socket.
 func echoSocketBufferSize(payload int) int {
