@@ -20,7 +20,9 @@ import (
 )
 
 func TestNativeEchoLiteralPreservesZone(t *testing.T) {
-	p := &icmpPinger{dest: compiled(t, probe.Spec{Addr: "fe80::1%en0"}).Destination()}
+	p := &icmpPinger{
+		dest: compiled(t, probe.Spec{Addr: "fe80::1%en0", Params: probe.Direct{}}).Destination(),
+	}
 
 	resolved, err := p.resolveNativeEcho(t.Context())
 	if err != nil || resolved.Zone != "en0" || !resolved.IP.Equal(net.ParseIP("fe80::1")) {
@@ -48,7 +50,7 @@ func TestNativeEchoNameTakesResolversFirstAddress(t *testing.T) {
 	}
 
 	p := &icmpPinger{
-		dest:    compiled(t, probe.Spec{Addr: name}).Destination(),
+		dest:    compiled(t, probe.Spec{Addr: name, Params: probe.Direct{}}).Destination(),
 		network: resolveNetwork(probe.FamilyUnknown),
 	}
 
@@ -129,7 +131,10 @@ func TestNativeEchoScopedLoopback(t *testing.T) {
 		for _, size := range []int{24, 8972} {
 			t.Run(strconv.Itoa(size), func(t *testing.T) {
 				p := &icmpPinger{
-					dest:       compiled(t, probe.Spec{Addr: "::1"}).Destination(),
+					dest: compiled(
+						t,
+						probe.Spec{Addr: "::1", Params: probe.Direct{}},
+					).Destination(),
 					source:     probe.SourceAddr(source),
 					privileged: true,
 					echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},
@@ -169,7 +174,10 @@ func TestNativeEchoLoopback(t *testing.T) {
 				}
 
 				p := &icmpPinger{
-					dest:       compiled(t, probe.Spec{Addr: address}).Destination(),
+					dest: compiled(
+						t,
+						probe.Spec{Addr: address, Params: probe.Direct{}},
+					).Destination(),
 					privileged: useICMPPrivileged(),
 					echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},
 				}

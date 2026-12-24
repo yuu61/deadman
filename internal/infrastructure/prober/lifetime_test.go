@@ -92,7 +92,7 @@ func TestProbeDNSHonorsCallerLifetime(t *testing.T) {
 					net.DefaultResolver = original
 				})
 
-				spec := probe.Spec{Addr: "caller-lifetime.example.invalid"}
+				spec := probe.Spec{Addr: "caller-lifetime.example.invalid", Params: probe.Direct{}}
 				if adapter == "quic" {
 					spec.Params = probe.QUIC{}
 				}

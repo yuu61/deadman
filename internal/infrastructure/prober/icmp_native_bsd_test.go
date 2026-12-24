@@ -50,7 +50,10 @@ func TestBSDNativeEchoLoopback(t *testing.T) {
 					fmt.Sprintf("%s/raw=%t/size=%d", address, privileged, size),
 					func(t *testing.T) {
 						p := &icmpPinger{
-							dest:       compiled(t, probe.Spec{Addr: address}).Destination(),
+							dest: compiled(
+								t,
+								probe.Spec{Addr: address, Params: probe.Direct{}},
+							).Destination(),
 							privileged: privileged,
 							echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},
 						}
