@@ -120,7 +120,7 @@ func TestFormat(t *testing.T) {
 			"h  192.0.2.1  user= probe=ssh relay=jump os=Linux\n",
 		},
 		{
-			"bare words retain parser notes",
+			"bare words retain diagnostics",
 			"h 192.0.2.1 words source=eth0 more probe=direct\n",
 			"h  192.0.2.1  words source=eth0 more probe=direct\n",
 		},

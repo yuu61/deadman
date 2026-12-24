@@ -359,17 +359,7 @@ func openModel(t *testing.T, svc *monitoring.Service, o testOptions) Model {
 func newModel(t *testing.T, lines []config.Line, o testOptions) Model {
 	t.Helper()
 
-	return newNotedModel(t, lines, nil, o)
-}
-
-// newNotedModel is newModel over a config whose parser noted how some lines were written.
-func newNotedModel(t *testing.T, lines []config.Line, notes []config.Note, o testOptions) Model {
-	t.Helper()
-
-	src := sourceOf(lines, o)
-	src.cfg.Notes = notes
-
-	return openModel(t, testService(stubHost{}, src), o)
+	return openModel(t, testService(stubHost{}, sourceOf(lines, o)), o)
 }
 
 // snapshotAt is the snapshot of the monitored row at line i, failing the test when that

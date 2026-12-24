@@ -1,5 +1,5 @@
-// Package config defines application input DTOs: the lines of the target list as parsed,
-// the parser's notes on how they were written, and the display directives as written.
+// Package config defines application input DTOs: the lines of the target list as parsed
+// and the display directives as written.
 // These are transport data, not monitoring entities. Target.ProbeSpec maps a target line
 // to the domain's input; whether a display directive's value is usable is the frontend's
 // call.
@@ -19,11 +19,8 @@ type Display struct {
 	SeparatorBlank bool            // "separator_blank": ensure a blank before non-leading separators.
 }
 
-// Config is the parsed configuration: the target list, the notes on how its lines were
-// written (in line order, only for lines with something to note), and the display
-// directives.
+// Config is the parsed configuration: the target list and the display directives.
 type Config struct {
 	Lines   []Line
-	Notes   []Note
 	Display Display
 }

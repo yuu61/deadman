@@ -59,7 +59,7 @@ func TestParseRefusesEmptyValues(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if p := malformed(t, cfg, 0).Problem; !strings.Contains(p, "needs a value") {
+		if p := malformedLine(t, cfg, 0).Problem; !strings.Contains(p, "needs a value") {
 			t.Errorf("%s: problem = %q, want an empty-value problem", attrs, p)
 		}
 	}
@@ -94,7 +94,7 @@ func TestParseReportsFirstAttributeError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if p := malformed(t, cfg, 0).Problem; !strings.Contains(p, "resolve_family") {
+	if p := malformedLine(t, cfg, 0).Problem; !strings.Contains(p, "resolve_family") {
 		t.Errorf("problem = %q, want the resolve_family error read first", p)
 	}
 }

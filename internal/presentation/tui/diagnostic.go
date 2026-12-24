@@ -65,17 +65,6 @@ func logRecoveredLine(err string) string {
 // formatDiagnostic words one diagnostic.
 func formatDiagnostic(d monitoring.Diagnostic) []string {
 	switch d := d.(type) {
-	case monitoring.UnterminatedQuote:
-		return []string{fmt.Sprintf(
-			"%q: unterminated quote in config line; the rest of the line was absorbed "+
-				"into one field; close the quote or wrap a name in matching quotes", d.Name,
-		)}
-	case monitoring.DroppedTokens:
-		return []string{fmt.Sprintf(
-			"%q (address=%q): ignored stray tokens [%s]; names with spaces must be quoted, and "+
-				"only key=value attributes may follow the address",
-			d.Name, d.Addr, strings.Join(d.Tokens, " "),
-		)}
 	case monitoring.ProbeWarning:
 		return probeWarningLines(d)
 	case monitoring.BuildFailures:

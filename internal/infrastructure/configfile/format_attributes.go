@@ -33,10 +33,10 @@ func writtenFields(body string) []string {
 }
 
 func orderedAttributes(written, decoded []string) string {
-	_, dropped, problem := parseAttributes(decoded)
-	if problem != "" || len(dropped) > 0 {
-		// Invalid syntax can have order-sensitive diagnostics. The CLI rejects it;
-		// direct Format callers still keep the same problem and parser notes.
+	_, problem := parseAttributes(decoded)
+	if problem != "" {
+		// Which problem a line is refused for can depend on the order. The CLI rejects
+		// such a line; direct Format callers still keep the same problem.
 		return strings.Join(written, " ")
 	}
 

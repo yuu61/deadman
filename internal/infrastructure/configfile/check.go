@@ -32,7 +32,7 @@ func Check(r io.Reader, checkSetting func(config.Setting) error) ([]Diagnostic, 
 func checkLine(raw string, checkSetting func(config.Setting) error) []error {
 	line, terminated := readLine(raw)
 	if !terminated {
-		return []error{errors.New("unterminated double quote")}
+		return []error{errors.New(openQuoteProblem)}
 	}
 
 	switch l := line.(type) {
@@ -47,32 +47,23 @@ func checkLine(raw string, checkSetting func(config.Setting) error) []error {
 	}
 }
 
+// checkTarget reports what is wrong with the target line of fields, nil if nothing is.
 func checkTarget(fields []string) []error {
-	line, dropped := parseTarget(fields)
-
-	var problems []error
-	if len(dropped) > 0 {
-		problems = append(
-			problems,
-			errors.New("unexpected bare words after address; expected key=value attributes"),
-		)
-	}
-
-	switch value := line.(type) {
+	switch line := parseTarget(fields).(type) {
 	case config.Target:
-		_, err := probe.Compile(value.ProbeSpec())
+		_, err := probe.Compile(line.ProbeSpec())
 		if err != nil {
-			problems = append(problems, err)
+			return []error{err}
 		}
+
+		return nil
 	case config.Malformed:
-		problems = append(problems, errors.New(value.Problem))
+		return []error{errors.New(line.Problem)}
 	case config.Blank, config.Separator, config.ColumnBreak:
-		// Static display lines have no probe parameters to validate.
+		return nil // Unreachable: a target line is never a static display line.
 	default:
 		panic("unhandled config line")
 	}
-
-	return problems
 }
 
 // checkReadings reports the readings of a directive line that are wrong: by their syntax,

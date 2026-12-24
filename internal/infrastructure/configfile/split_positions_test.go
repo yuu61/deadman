@@ -29,8 +29,8 @@ func TestColumnBreakConfigRoundTrip(t *testing.T) {
 	}
 
 	got := target(t, cfg, 6)
-	if got.Name != "#pane" || len(cfg.Lines) != 7 || len(cfg.Notes) != 0 {
-		t.Fatalf("unexpected targets or parser notes: %+v", cfg)
+	if got.Name != "#pane" || len(cfg.Lines) != 7 {
+		t.Fatalf("unexpected targets: %+v", cfg)
 	}
 
 	diagnostics, err := Check(strings.NewReader(input), acceptSetting)

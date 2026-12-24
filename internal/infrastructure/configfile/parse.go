@@ -65,37 +65,20 @@ func Parse(r io.Reader) (config.Config, error) {
 		case directiveLine:
 			applyReadings(&cfg.Display, l.readings)
 		case separatorLine:
-			cfg.Lines = append(cfg.Lines, config.Separator{Label: strings.Join(l.fields[1:], " ")})
-			cfg.Notes = appendNote(cfg.Notes, newNote(l.fields, !terminated))
+			cfg.Lines = append(cfg.Lines, config.Separator{Label: l.label})
 		case targetLine:
-			note := newNote(l.fields, !terminated)
-			target, dropped := parseTarget(l.fields)
-			note.Dropped = dropped
+			target := parseTarget(l.fields)
+			if !terminated {
+				target = malformed(l.fields, openQuoteProblem)
+			}
 
 			cfg.Lines = append(cfg.Lines, target)
-			cfg.Notes = appendNote(cfg.Notes, note)
 		default:
 			panic("unhandled config line")
 		}
 	})
 
 	return cfg, err
-}
-
-// newNote starts the note on the line of fields.
-func newNote(fields []string, unterminatedQuote bool) config.Note {
-	return config.Note{
-		Name: fields[0], Addr: addrOf(fields), UnterminatedQuote: unterminatedQuote,
-	}
-}
-
-// appendNote adds the note on a line to notes if there is something to note.
-func appendNote(notes []config.Note, note config.Note) []config.Note {
-	if !note.UnterminatedQuote && len(note.Dropped) == 0 {
-		return notes
-	}
-
-	return append(notes, note)
 }
 
 // scanLines shares physical line numbering, CRLF handling and the scanner's size
@@ -182,8 +165,8 @@ func stripComment(line string) string {
 // the double quote is special; a single quote is a literal character.
 //
 // terminated is false when an opening quote had no closing one: the rest of the
-// line is then absorbed into the final field, and the caller surfaces a warning
-// rather than mis-binding it silently.
+// line is then absorbed into the final field, so a target line is refused rather than
+// mis-bound (openQuoteProblem).
 func tokenize(line string) ([]string, bool) {
 	var (
 		tokens  []string
@@ -221,7 +204,16 @@ func tokenize(line string) ([]string, bool) {
 	return tokens, !inQuote
 }
 
-// addrOf is the address of a target line of fields, "" if not written.
+// openQuoteProblem is what is wrong with a line whose double quote was left open.
+const openQuoteProblem = "unterminated double quote"
+
+// malformed refuses the target line of fields for problem, keeping its name and address as
+// written.
+func malformed(fields []string, problem string) config.Line {
+	return config.Malformed{Name: fields[0], Addr: addrOf(fields), Problem: problem}
+}
+
+// addrOf is the address of a target line of fields, "" if it was left out altogether.
 func addrOf(fields []string) string {
 	if len(fields) < 2 {
 		return ""
@@ -230,66 +222,61 @@ func addrOf(fields []string) string {
 	return fields[1]
 }
 
-// parseTarget reads the fields of a target line into its line, and the bare words it
-// dropped there.
-func parseTarget(fields []string) (config.Line, []string) {
-	name, addr := fields[0], addrOf(fields)
+// parseTarget reads the fields of a target line. A line that describes no probe is refused
+// with its first problem. An address left out altogether is Compile's to report.
+func parseTarget(fields []string) config.Line {
+	addr := addrOf(fields)
 
 	// No address or host name holds a "=", so this is an attribute of a line whose address
 	// was left out. Taken as the address, it would be looked up as a host name. The problem
 	// names the attribute alone, since its value may be a password.
 	if key, _, attribute := strings.Cut(addr, "="); attribute {
-		return config.Malformed{Name: name, Addr: addr, Problem: fmt.Sprintf(
+		return malformed(fields, fmt.Sprintf(
 			"address is missing: found attribute %q where the address goes", key,
-		)}, nil
+		))
 	}
 
-	attrs, dropped, problem := parseAttributes(fields[min(2, len(fields)):])
+	attrs, problem := parseAttributes(fields[min(2, len(fields)):])
+	if problem != "" {
+		return malformed(fields, problem)
+	}
 
 	params, err := parseProbe(attrs)
-	if problem == "" && err != nil {
-		problem = err.Error()
+	if err != nil {
+		return malformed(fields, err.Error())
 	}
 
-	if problem != "" {
-		return config.Malformed{Name: name, Addr: addr, Problem: problem}, dropped
-	}
-
-	return config.Target{Name: name, Addr: addr, Params: params}, dropped
+	return config.Target{Name: fields[0], Addr: addr, Params: params}
 }
 
-// parseAttributes collects a target line's key=value fields, and the bare words (no "=")
-// it drops. The first repeated key or empty value is the line's problem. A value is never
-// empty, so an attribute is either written with one or omitted — no attribute has a
-// third, "written empty" state that a default could silently take over.
-func parseAttributes(fields []string) (map[string]string, []string, string) {
+// parseAttributes collects a target line's key=value fields. The first bare word (no "="),
+// repeated key or empty value is the line's problem. A value is never empty, so an
+// attribute is either written with one or omitted — no attribute has a third, "written
+// empty" state that a default could silently take over.
+func parseAttributes(fields []string) (map[string]string, string) {
 	attrs := map[string]string{}
-
-	var (
-		dropped []string
-		problem string
-	)
 
 	for _, kv := range fields {
 		key, value, ok := strings.Cut(kv, "=")
 		if !ok {
-			dropped = append(dropped, kv)
-
-			continue
+			return nil, fmt.Sprintf(
+				"unexpected word %q after the address; attributes are key=value, "+
+					"and a name with spaces needs double quotes", kv,
+			)
 		}
 
-		if _, duplicate := attrs[key]; duplicate && problem == "" {
-			problem = "duplicate attribute: " + key
+		if _, duplicate := attrs[key]; duplicate {
+			return nil, "duplicate attribute: " + key
 		}
 
-		if value == "" && problem == "" {
-			problem = fmt.Sprintf("attribute %q needs a value", key)
+		if value == "" {
+			return nil, fmt.Sprintf("attribute %q needs a value", key)
 		}
 
 		attrs[key] = value
 	}
 
-	return attrs, dropped, problem
+	return attrs, ""
 }
 
 // Load opens and parses the config file at path. Its errors are the file's open and

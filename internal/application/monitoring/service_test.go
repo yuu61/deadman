@@ -143,8 +143,10 @@ func (l *recordingLog) Err() error { return l.err }
 // Open reads the config through the port and hands its display directives and every
 // warning to the frontend; a read error starts no session at all.
 func TestOpen(t *testing.T) {
-	src := source(config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}})
-	src.cfg.Notes = []config.Note{{Name: "h", Addr: "192.0.2.1", UnterminatedQuote: true}}
+	src := source(
+		config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+		config.Malformed{Name: "core", Addr: "sw", Problem: "unexpected word"},
+	)
 	src.cfg.Display = config.Display{Columns: map[string]bool{"MIN": false}, Glyph: "ascii"}
 	svc := NewService(Ports{NewPinger: fakePingers(nil), LoadConfig: src.load, Host: capable})
 
@@ -157,8 +159,8 @@ func TestOpen(t *testing.T) {
 		t.Errorf("display = %+v, want the config's directives", loaded.Display)
 	}
 
-	if len(loaded.Warnings) != 1 || loaded.Warnings[0] != (UnterminatedQuote{Name: "h"}) {
-		t.Errorf("warnings = %+v, want the parse problem", loaded.Warnings)
+	if len(loaded.Warnings) != 1 || loaded.Warnings[0] != (BuildFailures{Count: 1}) {
+		t.Errorf("warnings = %+v, want the refused line counted", loaded.Warnings)
 	}
 
 	src.err = errors.New("open deadman.conf: no such file or directory")
