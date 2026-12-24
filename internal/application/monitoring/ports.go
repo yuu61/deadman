@@ -50,8 +50,13 @@ type HostCapabilities interface {
 // detached reading, so Log must not block but may keep the reading. Rather than block, it
 // may drop the line when its store cannot keep up; it then reports false, and the session
 // tells the frontend how many lines the log lacks.
+//
+// Err reports the storage failure the log is in now, and nil once it writes again, so a
+// frontend can tell a failing log from one that recovered. It must be safe concurrently
+// with the writes and must not perform filesystem I/O.
 type ResultLog interface {
 	Log(reading monitor.Reading, now time.Time) bool
+	Err() error
 }
 
 // Wait blocks until d has passed or ctx has ended, reporting whether d passed. The session

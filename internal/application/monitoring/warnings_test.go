@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/yuu61/deadman/internal/application/config"
@@ -72,25 +73,20 @@ func TestUnbuildableRowsRaiseOnlyTheirBuildDiagnostic(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			svc := NewService(Ports{NewPinger: fakePingers(nil), Host: host})
 
-			rows, _, loaded := svc.build(configOf(lines...))
-			warns := loaded.Warnings
+			rows, table, loaded := svc.build(configOf(lines...))
 
 			if len(rows) != 0 {
 				t.Fatalf("unexpected active rows: %+v", rows)
 			}
 
-			if len(warns) != len(names) {
-				t.Fatalf("warnings = %+v, want only the %d build diagnostics", warns, len(names))
+			want := []Diagnostic{BuildFailures{Count: len(names)}}
+			if !slices.Equal(loaded.Warnings, want) {
+				t.Fatalf("warnings = %+v, want only %+v", loaded.Warnings, want)
 			}
 
-			for i, w := range warns {
-				if failed, ok := w.(TargetBuildFailed); !ok || failed.Name != names[i] {
-					t.Errorf(
-						"warning %d = %+v, want the build diagnostic of %s",
-						i,
-						w,
-						names[i],
-					)
+			for i, line := range table {
+				if rejected, ok := line.(Rejected); !ok || rejected.Name != names[i] {
+					t.Errorf("line %d = %+v, want the rejected %s", i, line, names[i])
 				}
 			}
 		})
@@ -108,7 +104,7 @@ func TestAdapterFailureRaisesOnlyItsBuildDiagnostic(t *testing.T) {
 			Params: probe.Direct{Source: probe.SourceInterface("eth0")},
 		},
 	))
-	if _, ok := onlyWarning[TargetBuildFailed](loaded.Warnings); !ok {
+	if _, ok := onlyWarning[BuildFailures](loaded.Warnings); !ok {
 		t.Fatalf("warnings = %+v, want only the build diagnostic", loaded.Warnings)
 	}
 }
