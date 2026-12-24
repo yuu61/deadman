@@ -27,7 +27,7 @@ func TestCompileRejectsNULInExecutionValues(t *testing.T) {
 		"source zone": {
 			Addr: "fe80::1", Params: Direct{Source: SourceAddr(netip.MustParseAddr("fe80::2%eth\x00bad"))},
 		},
-		"target zone": {Addr: "fe80::1%eth\x00bad"},
+		"target zone": {Addr: "fe80::1%eth\x00bad", Params: Direct{}},
 		"relay zone": {
 			Addr: "192.0.2.1", Params: SSH{Host: "fe80::1%eth\x00bad", OS: OSLinux},
 		},

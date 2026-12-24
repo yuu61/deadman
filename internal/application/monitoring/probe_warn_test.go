@@ -32,7 +32,7 @@ func TestLocalICMPNeeds(t *testing.T) {
 		wantDirect  bool
 		wantNexthop bool
 	}{
-		{"direct", config.Target{Name: "a", Addr: "8.8.8.8"}, true, false},
+		{"direct", config.Target{Name: "a", Addr: "8.8.8.8", Params: probe.Direct{}}, true, false},
 		{
 			"nexthop",
 			config.Target{
@@ -112,7 +112,7 @@ func TestLocalICMPNeedsRelayOnly(t *testing.T) {
 
 // The application selects facts, without assuming a terminal width or OS remedy.
 func TestICMPPrivilegeDiagnosticSelection(t *testing.T) {
-	direct := config.Target{Name: "direct", Addr: "192.0.2.1"}
+	direct := config.Target{Name: "direct", Addr: "192.0.2.1", Params: probe.Direct{}}
 	next := config.Target{
 		Name:   "next",
 		Addr:   "192.0.2.2",
@@ -181,7 +181,7 @@ func TestForcesIPv4(t *testing.T) {
 		spec config.Target
 		want bool
 	}{
-		{"plain", config.Target{Name: "plain", Addr: "8.8.8.8"}, false},
+		{"plain", config.Target{Name: "plain", Addr: "8.8.8.8", Params: probe.Direct{}}, false},
 		{
 			"v4",
 			config.Target{
@@ -286,7 +286,7 @@ func TestSNMPWarningsNameTheSNMPTargets(t *testing.T) {
 
 	got := snmpWarnings(planned(
 		t,
-		config.Target{Name: "direct", Addr: "192.0.2.1"},
+		config.Target{Name: "direct", Addr: "192.0.2.1", Params: probe.Direct{}},
 		config.Target{Name: "a", Addr: "192.0.2.2", Params: agent},
 		config.Target{
 			Name:   "ssh",
@@ -301,7 +301,9 @@ func TestSNMPWarningsNameTheSNMPTargets(t *testing.T) {
 		t.Errorf("snmpWarnings = %+v, want %+v", got, want)
 	}
 
-	none := snmpWarnings(planned(t, config.Target{Name: "direct", Addr: "192.0.2.1"}))
+	none := snmpWarnings(
+		planned(t, config.Target{Name: "direct", Addr: "192.0.2.1", Params: probe.Direct{}}),
+	)
 	if none != nil {
 		t.Errorf("snmpWarnings without snmp targets = %+v, want none", none)
 	}

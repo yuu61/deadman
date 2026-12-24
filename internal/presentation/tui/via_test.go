@@ -18,7 +18,7 @@ func TestPlanLabel(t *testing.T) {
 	}{
 		{
 			name:     "direct",
-			spec:     probe.Spec{Addr: "1.1.1.1"},
+			spec:     probe.Spec{Addr: "1.1.1.1", Params: probe.Direct{}},
 			method:   probe.MethodDirect,
 			describe: "direct",
 		},

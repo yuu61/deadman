@@ -24,7 +24,7 @@ import (
 func benchLoopback(t *testing.T, addr string) {
 	t.Helper()
 
-	p, err := New(compiled(t, probe.Spec{Addr: addr}), "row#1")
+	p, err := New(compiled(t, probe.Spec{Addr: addr, Params: probe.Direct{}}), "row#1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,10 @@ func TestICMPSourceEgress(t *testing.T) {
 //
 //	go test -tags manual -run TestICMPContextCancel -v ./internal/infrastructure/prober
 func TestICMPContextCancel(t *testing.T) {
-	p, err := New(compiled(t, probe.Spec{Addr: "192.0.2.1"}), "row#1") // TEST-NET-1: never replies.
+	p, err := New(
+		compiled(t, probe.Spec{Addr: "192.0.2.1", Params: probe.Direct{}}),
+		"row#1",
+	) // TEST-NET-1: never replies.
 	if err != nil {
 		t.Fatal(err)
 	}

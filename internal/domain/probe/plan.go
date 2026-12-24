@@ -36,20 +36,21 @@ type Params interface {
 	identity(b *strings.Builder)
 }
 
-// Compile validates typed input and resolves all defaults without performing I/O. Spec
-// without parameters is a direct probe, like a target line without probe=.
+// Compile validates typed input and resolves all defaults without performing I/O. The
+// parameters select the method, so a Spec without them is refused; reading a target line
+// without probe= as a direct probe is the config parser's rule.
 func Compile(s Spec) (Plan, error) {
 	if s.Addr == "" {
 		return Plan{}, errors.New("probe address is required")
 	}
 
+	if s.Params == nil {
+		return Plan{}, errors.New("probe parameters are required")
+	}
+
 	dest, err := parseDestination(s.Addr)
 	if err != nil {
 		return Plan{}, err
-	}
-
-	if s.Params == nil {
-		s.Params = Direct{}
 	}
 
 	params, err := s.Params.compile(dest)

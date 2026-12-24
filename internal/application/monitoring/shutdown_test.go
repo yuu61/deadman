@@ -183,9 +183,11 @@ func TestSessionCloseWaitsForAdapterCleanup(t *testing.T) {
 			}
 
 			svc := NewService(Ports{
-				NewPinger:  func(probe.Plan, string) (probe.Pinger, error) { return current, nil },
-				LoadConfig: source(config.Target{Name: "h", Addr: "192.0.2.1"}).load,
-				Host:       capable,
+				NewPinger: func(probe.Plan, string) (probe.Pinger, error) { return current, nil },
+				LoadConfig: source(
+					config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+				).load,
+				Host: capable,
 			})
 			s, _ := openSession(t, svc, true)
 
@@ -223,8 +225,10 @@ func TestSessionCloseWaitsForReloadBuildingAdapters(t *testing.T) {
 				func(context.Context) probe.Result { return probe.UnavailableResult() },
 			), nil
 		},
-		LoadConfig: source(config.Target{Name: "h", Addr: "192.0.2.1"}).load,
-		Host:       capable,
+		LoadConfig: source(
+			config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+		).load,
+		Host: capable,
 	})
 	s, _ := openSession(t, svc, true)
 	t.Cleanup(func() {

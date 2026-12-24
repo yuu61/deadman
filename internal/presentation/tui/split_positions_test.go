@@ -15,13 +15,13 @@ import (
 func positionedSpecs() []config.Line {
 	return []config.Line{
 		config.ColumnBreak{Label: "LAN"},
-		config.Target{Name: "switch-1", Addr: "192.0.2.1"},
-		config.Target{Name: "switch-2", Addr: "192.0.2.2"},
-		config.Target{Name: "switch-3", Addr: "192.0.2.3"},
+		config.Target{Name: "switch-1", Addr: "192.0.2.1", Params: probe.Direct{}},
+		config.Target{Name: "switch-2", Addr: "192.0.2.2", Params: probe.Direct{}},
+		config.Target{Name: "switch-3", Addr: "192.0.2.3", Params: probe.Direct{}},
 		config.ColumnBreak{Label: "WAN"},
-		config.Target{Name: "uplink", Addr: "198.51.100.1"},
+		config.Target{Name: "uplink", Addr: "198.51.100.1", Params: probe.Direct{}},
 		config.ColumnBreak{Label: "Servers"},
-		config.Target{Name: "server", Addr: "203.0.113.1"},
+		config.Target{Name: "server", Addr: "203.0.113.1", Params: probe.Direct{}},
 	}
 }
 
@@ -187,9 +187,9 @@ func TestSplitDescriptionsWithoutSplitting(t *testing.T) {
 
 func TestBareSplitPositionsUseNoDisplayRows(t *testing.T) {
 	m := newModel(t, []config.Line{
-		config.Target{Name: "left", Addr: "192.0.2.1"},
+		config.Target{Name: "left", Addr: "192.0.2.1", Params: probe.Direct{}},
 		config.ColumnBreak{},
-		config.Target{Name: "right", Addr: "192.0.2.2"},
+		config.Target{Name: "right", Addr: "192.0.2.2", Params: probe.Direct{}},
 	}, testOptions{Cols: 2})
 	m, out := drive(t, m, tea.WindowSizeMsg{Width: 400, Height: 20})
 
@@ -249,9 +249,9 @@ func TestSplitPositionsReloadPreservesResultIndices(t *testing.T) {
 	before := snapshotAt(t, m, 1)
 	src.cfg.Lines = []config.Line{
 		config.Blank{},
-		config.Target{Name: "switch-1", Addr: "192.0.2.1"},
+		config.Target{Name: "switch-1", Addr: "192.0.2.1", Params: probe.Direct{}},
 		config.ColumnBreak{Label: "Renamed"},
-		config.Target{Name: "new", Addr: "203.0.113.2"},
+		config.Target{Name: "new", Addr: "203.0.113.2", Params: probe.Direct{}},
 	}
 
 	m, out := drive(t, m, reloadMsg{})
@@ -264,7 +264,9 @@ func TestSplitPositionsReloadPreservesResultIndices(t *testing.T) {
 		t.Fatal("changing split boundaries changed target identity or history")
 	}
 
-	src.cfg.Lines = []config.Line{config.Target{Name: "switch-1", Addr: "192.0.2.1"}}
+	src.cfg.Lines = []config.Line{
+		config.Target{Name: "switch-1", Addr: "192.0.2.1", Params: probe.Direct{}},
+	}
 
 	m, out = drive(t, m, reloadMsg{})
 	if len(m.sections) != 0 || strings.Contains(out, "Renamed") ||
@@ -278,10 +280,10 @@ func TestSplitPositionProbeIndicators(t *testing.T) {
 		m := newModel(t, []config.Line{
 			config.ColumnBreak{Label: "LAN"},
 			config.Blank{},
-			config.Target{Name: "local", Addr: "192.0.2.1"},
+			config.Target{Name: "local", Addr: "192.0.2.1", Params: probe.Direct{}},
 			config.ColumnBreak{},
 			config.Malformed{Name: "invalid", Addr: "198.51.100.2", Problem: "unknown probe"},
-			config.Target{Name: "remote", Addr: "198.51.100.1"},
+			config.Target{Name: "remote", Addr: "198.51.100.1", Params: probe.Direct{}},
 		}, testOptions{Async: async, Cols: 2})
 
 		m, out := drive(t, m, tea.WindowSizeMsg{Width: 400, Height: 15}, until(func(m Model) bool {

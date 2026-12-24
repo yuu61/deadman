@@ -73,7 +73,7 @@ func TestCarryContinuesEachLiveTargetOnce(t *testing.T) {
 func direct(t *testing.T, addr string) probe.Plan {
 	t.Helper()
 
-	plan, err := probe.Compile(probe.Spec{Addr: addr})
+	plan, err := probe.Compile(probe.Spec{Addr: addr, Params: probe.Direct{}})
 	if err != nil {
 		t.Fatal(err)
 	}
