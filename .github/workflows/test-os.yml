@@ -1,0 +1,45 @@
+name: test-os
+
+# 開発機では回らない OS のテストを、main への push と手動で回す。PR で回すとランナーが足りずに落ちるので、
+# pull_request は足さない。PR のブランチで確かめたいときは、手動で回す:
+#   gh workflow run test-os.yml --ref ブランチ名
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 続けてマージしたら、古い実行は止めて最新だけを検査する。
+concurrency:
+  group: test-os-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Windows と darwin でだけ走るテスト (Job Object の後始末、BSD の ICMP など) と、
+    # 共通のテストの OS 別の分岐を回す。lint と vet は check.yml の make check が受け持つ。
+    name: make test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        # Makefile のレシピは sh で書いてある。Windows でも Git Bash で同じレシピを回す。
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Run make test
+        run: make test

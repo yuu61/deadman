@@ -1,6 +1,6 @@
 name: check
 
-# コミット前の検査 (make check) と、開発機では回らない OS のテストを、main への push と PR で回す。
+# コミット前の検査 (make check) を、main への push と PR で回す。Windows と macOS のテストは test-os.yml で回す。
 # タグの release.yml とは別のファイルなので、pull_request で動かしてよい。
 on:
   push:
@@ -63,30 +63,3 @@ jobs:
         with:
           path: ~/.cache/golangci-lint
           key: ${{ steps.lint-cache.outputs.cache-primary-key }}
-
-  test:
-    # Windows と darwin でだけ走るテスト (Job Object の後始末、BSD の ICMP など) と、
-    # 共通のテストの OS 別の分岐を回す。lint と vet は check の CROSS_PLATFORMS が受け持つ。
-    name: make test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    defaults:
-      run:
-        # Makefile のレシピは sh で書いてある。Windows でも Git Bash で同じレシピを回す。
-        shell: bash
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          check-latest: true
-
-      - name: Run make test
-        run: make test
