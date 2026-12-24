@@ -32,7 +32,9 @@ type Monitored struct {
 }
 
 // Rejected is a row that could not be built. It is never probed, recorded or logged, so
-// it has no statistics; Reason is why, as its build error says it.
+// it has no statistics; Reason is why, as its build error says it: the one text a frontend
+// shows that comes from a lower layer, since it names what the config got wrong
+// (probe.Compile's and each adapter's own checks).
 type Rejected struct {
 	Name, Addr, Reason string
 }

@@ -46,6 +46,20 @@ func TestCarryMatchesByID(t *testing.T) {
 	}
 }
 
+// The continued history is a copy. With the ring full, the next result overwrites the
+// oldest one, which the live target must still hold.
+func TestCarryDetachesHistory(t *testing.T) {
+	live := consumed("p#1", make([]float64, historyCap)...)
+	fresh := NewTarget("p#1", "p", "192.0.2.1")
+	Carry([]*Target{fresh}, []*Target{live})
+
+	fresh.Consume(probe.SuccessResult(9))
+
+	if got := live.Snapshot().At(historyCap - 1).RTT; got != 0 {
+		t.Errorf("the live target's oldest RTT = %v, want its own 0", got)
+	}
+}
+
 // Duplicate rows carry distinct IDs, so each keeps its own history across a reload.
 // Should an ID repeat anyway, the live target still continues only once.
 func TestCarryContinuesEachLiveTargetOnce(t *testing.T) {

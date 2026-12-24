@@ -95,6 +95,7 @@ func TestRejectedRowsShowTheirReasonInline(t *testing.T) {
 type droppingLog struct{}
 
 func (droppingLog) Log(monitor.Reading, time.Time) bool { return false }
+func (droppingLog) Err() error                          { return nil }
 
 // A result line the log drops raises a header warning with the running count.
 func TestDroppedLogLinesAreShown(t *testing.T) {
