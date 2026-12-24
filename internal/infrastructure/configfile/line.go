@@ -47,9 +47,15 @@ func readLine(raw string) (written, bool) {
 		return columnBreakLine{label: label}, true
 	}
 
-	fields, terminated := tokenize(stripComment(strings.ReplaceAll(raw, "\t", " ")))
+	line := stripComment(strings.ReplaceAll(raw, "\t", " "))
+
+	fields, terminated := tokenize(line)
 	if len(fields) == 0 {
 		return emptyLine{}, terminated
+	}
+
+	if startsQuoted(line) {
+		return targetLine{fields: fields}, terminated
 	}
 
 	if readings, ok := readDirective(fields[0], fields[1:]); ok {
@@ -61,4 +67,11 @@ func readLine(raw string) (written, bool) {
 	}
 
 	return targetLine{fields: fields}, terminated
+}
+
+// startsQuoted reports whether the first word of line opens with a double quote. That makes
+// it a target's name whatever it spells, so a host can be named like a directive or a
+// separator. A quote further into the word does not.
+func startsQuoted(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), `"`)
 }

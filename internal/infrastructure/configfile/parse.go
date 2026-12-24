@@ -5,8 +5,9 @@
 // key=value..." line is split into fields on whitespace. A field may be wrapped in
 // double quotes to include spaces — most usefully the name ("My Host" 1.2.3.4) —
 // and the quotes are removed. A lone "#blank" requests an empty display row, and
-// "#pane [description]" marks where a split column begins. A name
-// matching ^-+$ denotes a visual separator; its remaining fields form the label.
+// "#pane [description]" marks where a split column begins. A first field that is a
+// directive's keyword or matches ^-+$ (a visual separator, whose remaining fields form the
+// label) makes the line that; one that opens with a double quote is always a target's name.
 package configfile
 
 import (

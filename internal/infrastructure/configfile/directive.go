@@ -10,7 +10,7 @@ import (
 )
 
 // directives are the global display settings, by the keyword (lower-case) a line starts
-// with. Such a line is never a target: a host named like a directive is not expected.
+// with. A target named like one is written in double quotes (see startsQuoted).
 var directives = map[string]directive{
 	"columns":         {value: readColumn, many: true},
 	"scale":           {value: readScale},
