@@ -35,8 +35,9 @@ type formatLine struct {
 }
 
 func prepareFormatLine(number int, raw string) formatLine {
-	if label, split := columnBreakLabel(raw); split {
-		return formatLine{body: strings.TrimSpace(columnBreakMarker + " " + label)}
+	kind, terminated := readLine(raw)
+	if split, ok := kind.(columnBreakLine); ok {
+		return formatLine{body: strings.TrimSpace(columnBreakMarker + " " + split.label)}
 	}
 
 	// Tabs are one byte, so comment offsets also apply to the original text. Keep
@@ -59,8 +60,8 @@ func prepareFormatLine(number int, raw string) formatLine {
 		line.body = `""` + line.body
 	}
 
-	if !verbatim {
-		line.columns = targetColumns(line.body)
+	if target, ok := kind.(targetLine); ok && terminated && !verbatim {
+		line.columns = targetColumns(line.body, target.fields)
 	}
 
 	return line
@@ -77,16 +78,11 @@ func verbatimBody(body string) string {
 	return strings.TrimRightFunc(body, unicode.IsSpace)
 }
 
-// targetColumns splits a normalized target body into its written name, address and
-// optional attribute tail. Quoting stays verbatim, including mid-token quotes.
-func targetColumns(body string) []string {
-	fields, terminated := tokenize(strings.ReplaceAll(body, "\t", " "))
-	if !terminated || len(fields) < 2 {
-		return nil
-	}
-
-	if _, directive := directives[strings.ToLower(fields[0])]; directive ||
-		reSeparator.MatchString(fields[0]) {
+// targetColumns splits the normalized body of a target line of fields into its written
+// name, address and optional attribute tail; a line of a name alone has no columns.
+// Quoting stays verbatim, including mid-token quotes.
+func targetColumns(body string, fields []string) []string {
+	if len(fields) < 2 {
 		return nil
 	}
 
