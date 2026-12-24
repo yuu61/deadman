@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yuu61/deadman/internal/domain/monitor"
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
@@ -247,12 +246,16 @@ func (s *Session) tableInflight() []bool {
 func (s *Session) finishReload(done reloadDone) Transition {
 	var out Transition
 
-	if !s.work.begin(s.parent) {
+	if !s.work.do(s.parent, func() { out = s.applyReload(done) }) {
 		done.reread.rows.discard()
-
-		return out
 	}
-	defer s.work.wg.Done()
+
+	return out
+}
+
+// applyReload is finishReload while the session is open.
+func (s *Session) applyReload(done reloadDone) Transition {
+	var out Transition
 
 	if done.id != s.reloadID || done.id == s.answered || s.parent.Err() != nil {
 		done.reread.rows.discard()
@@ -292,17 +295,7 @@ func (s *Session) recordResult(result probeResult, now time.Time) Transition {
 		return out
 	}
 
-	reading, logged := s.record(s.gen.rows[result.index].target, result.result, now)
-
-	out.Recorded = &Recorded{Index: s.gen.rows[result.index].position, Reading: reading}
-	if status, ok := s.ports.log.(ResultLogStatus); ok {
-		out.LogError = status.Err()
-	}
-
-	if !logged {
-		s.logDropped++
-		out.LogDropped = s.logDropped
-	}
+	out.Recorded = s.record(s.gen.rows[result.index], result.result, now)
 
 	if s.gen.inflight[result.index] {
 		s.gen.inflight[result.index] = false
@@ -313,21 +306,24 @@ func (s *Session) recordResult(result probeResult, now time.Time) Transition {
 	return out
 }
 
-// record folds a probe result into its target's statistics and logs it, reporting false
-// when the log dropped the line. It runs on the goroutine that owns the target: the log
-// receives a detached reading, so the ResultLog may write it from anywhere.
-func (s *Session) record(
-	t *monitor.Target,
-	res probe.Result,
-	now time.Time,
-) (monitor.Reading, bool) {
-	reading := t.Consume(res)
+// record folds a probe result into its row's statistics and logs it, counting the lines
+// the log drops. It runs on the goroutine that owns the target: the log receives a detached
+// reading, so the ResultLog may write it from anywhere.
+func (s *Session) record(row entry, res probe.Result, now time.Time) *Recorded {
+	out := &Recorded{Index: row.position, Reading: row.target.Consume(res)}
 
 	if s.ports.log == nil {
-		return reading, true
+		return out
 	}
 
-	return reading, s.ports.log.Log(reading, now)
+	if !s.ports.log.Log(out.Reading, now) {
+		s.logDropped++
+		out.LogDropped = s.logDropped
+	}
+
+	out.LogError = s.ports.log.Err()
+
+	return out
 }
 
 func (s *Session) validIndex(index int) bool {

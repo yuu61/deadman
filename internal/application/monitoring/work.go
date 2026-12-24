@@ -28,14 +28,29 @@ func (w *sessionWork) begin(ctx context.Context) bool {
 	return true
 }
 
+// do runs fn as counted work, or reports false without running it once ctx has ended or
+// the session is closing.
+func (w *sessionWork) do(ctx context.Context, fn func()) bool {
+	if !w.begin(ctx) {
+		return false
+	}
+	defer w.wg.Done()
+
+	fn()
+
+	return true
+}
+
 func (w *sessionWork) task(ctx context.Context, task Task) Task {
 	return func() (Event, bool) {
-		if !w.begin(ctx) {
-			return nil, false
-		}
-		defer w.wg.Done()
+		var (
+			event    Event
+			reported bool
+		)
 
-		return task()
+		w.do(ctx, func() { event, reported = task() })
+
+		return event, reported
 	}
 }
 

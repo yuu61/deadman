@@ -36,6 +36,9 @@ type routerOSPinger struct {
 	addr   string
 }
 
+// The router's connection outlives a Send, so the session must find Close.
+var _ probe.Closer = (*routerOSPinger)(nil)
+
 const routerOSTimeout = 5 * time.Second
 
 // routerOSIdleTimeout bounds how long a keep-alive connection to the router idles, as
