@@ -3,7 +3,9 @@ package prober
 import (
 	"context"
 	"net"
+	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -17,6 +19,7 @@ var replyWaitEnds = map[string]struct {
 }{
 	"own deadline": {
 		func(ctx context.Context) (context.Context, context.CancelFunc) {
+			// The wait's own end, brought forward: the cause is startReplyWait's.
 			return context.WithTimeoutCause(ctx, time.Millisecond, errReplyTimeout)
 		},
 		probe.Failed,
@@ -45,7 +48,7 @@ func ownReplyWait(
 	ctx context.Context,
 	cancelCaller context.CancelFunc,
 ) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithTimeoutCause(ctx, icmpTimeout, errReplyTimeout)
+	ctx, cancel := startReplyWait(ctx)
 
 	return ctx, func() {
 		cancel()
@@ -99,5 +102,39 @@ func TestNativeReplyWaitClassifiesItsEnd(t *testing.T) {
 		return p.receiveNativeEcho(
 			ctx, conn, net.IPv4(127, 0, 0, 1), 1, newProbeToken(), time.Now(), echoKindV4,
 		)
+	})
+}
+
+// A reply wait that runs its full time is loss, and one its caller's earlier deadline cuts
+// short is not.
+func TestStartReplyWaitEndsAsLoss(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+
+		ctx, cancel := startReplyWait(t.Context())
+		defer cancel()
+
+		<-ctx.Done()
+
+		if waited := time.Since(started); waited != icmpTimeout {
+			t.Errorf("waited %v, want %v", waited, icmpTimeout)
+		}
+
+		if result := unansweredResult(ctx, os.ErrDeadlineExceeded); result.Code != probe.Failed {
+			t.Errorf("a full wait = %+v, want code %v", result, probe.Failed)
+		}
+
+		caller, stop := context.WithTimeout(t.Context(), icmpTimeout/2)
+		defer stop()
+
+		ctx, cancel = startReplyWait(caller)
+		defer cancel()
+
+		<-ctx.Done()
+
+		result := unansweredResult(ctx, os.ErrDeadlineExceeded)
+		if result.Code != probe.Unavailable {
+			t.Errorf("a wait cut short = %+v, want code %v", result, probe.Unavailable)
+		}
 	})
 }

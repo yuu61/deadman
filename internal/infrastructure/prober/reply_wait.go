@@ -13,6 +13,13 @@ import (
 // silence, which is loss, from the end of the caller's context, which observed nothing.
 var errReplyTimeout = errors.New("no ICMP reply in time")
 
+// startReplyWait is the context of an ICMP probe's reply wait, started within the caller's
+// ctx. Every path starts its wait here: without the cause, a target's silence would read as
+// the caller's deadline (echoReadError).
+func startReplyWait(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(ctx, icmpTimeout, errReplyTimeout)
+}
+
 // awaitExpiry waits for ctx to end when err is a timeout and ctx's deadline has passed, and
 // returns at once otherwise. A socket given the same deadline can time out before the
 // context's own timer fires; only the ended context tells whose deadline it was.

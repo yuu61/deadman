@@ -219,9 +219,8 @@ func (p *nexthopPinger) sendForced(ctx context.Context, fam echoFamily, dst net.
 	}
 
 	// The reply wait starts here, after both lookups, so their time is not taken from it;
-	// what runs before the send (socket setup) takes microseconds. Its own timeout carries
-	// a cause, which tells the target's silence from the caller's deadline.
-	ctx, cancel := context.WithTimeoutCause(ctx, icmpTimeout, errReplyTimeout)
+	// what runs before the send (socket setup) takes microseconds.
+	ctx, cancel := startReplyWait(ctx)
 	defer cancel()
 
 	deadline := probeDeadline(ctx)

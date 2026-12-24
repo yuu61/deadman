@@ -162,7 +162,7 @@ func TestEchoWaitDistinguishesProbeAndCallerDeadlines(t *testing.T) {
 				w := replyTestWaiter(t)
 				deadline := time.Now().Add(time.Millisecond)
 				parent, cancelParent := context.WithDeadlineCause(t.Context(), deadline, tt.cause)
-				ctx, cancel := context.WithTimeoutCause(parent, icmpTimeout, errReplyTimeout)
+				ctx, cancel := startReplyWait(parent)
 
 				_, ok, err := w.wait(ctx, unansweredEcho(), deadline)
 

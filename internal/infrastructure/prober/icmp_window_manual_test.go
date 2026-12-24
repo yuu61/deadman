@@ -65,7 +65,8 @@ func TestDirectReplyWaitStartsAfterLookup(t *testing.T) {
 			result := send(t.Context())
 			elapsed := time.Since(start)
 
-			if result.Code == probe.Unavailable {
+			// Only an echo that was never sent ends early; an unanswered one waits it out.
+			if result.Code == probe.Unavailable && elapsed < lookup+icmpTimeout/2 {
 				t.Skipf("the echo could not be sent here: %+v", result)
 			}
 

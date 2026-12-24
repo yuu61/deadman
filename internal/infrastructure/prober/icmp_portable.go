@@ -21,7 +21,7 @@ func (p *icmpPinger) sendPortable(ctx context.Context) probe.Result {
 	}
 
 	// The reply wait starts after the lookup, so the lookup's time is not taken from it.
-	ctx, cancel := context.WithTimeoutCause(ctx, icmpTimeout, errReplyTimeout)
+	ctx, cancel := startReplyWait(ctx)
 	defer cancel()
 
 	if needsNativeEcho(p.echo, nativeBSDEcho) {

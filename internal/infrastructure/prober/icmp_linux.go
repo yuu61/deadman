@@ -66,9 +66,8 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 	}
 
 	// The reply wait starts after the lookup, so the lookup's time is not taken from it.
-	// What runs from here to the send (socket setup) takes microseconds. Its own timeout
-	// carries a cause, which tells the target's silence from the caller's deadline.
-	ctx, cancel := context.WithTimeoutCause(ctx, icmpTimeout, errReplyTimeout)
+	// What runs from here to the send (socket setup) takes microseconds.
+	ctx, cancel := startReplyWait(ctx)
 	defer cancel()
 
 	deadline := probeDeadline(ctx)
