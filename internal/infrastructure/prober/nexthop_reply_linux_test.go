@@ -99,20 +99,6 @@ func sockaddrOf(t *testing.T, ip net.IP) unix.Sockaddr {
 	return sa
 }
 
-// marshalEcho is an echo message of type typ carrying id, seq and token.
-func marshalEcho(t *testing.T, typ icmp.Type, id, seq int, token []byte) []byte {
-	t.Helper()
-
-	b, err := (&icmp.Message{Type: typ, Body: &icmp.Echo{ID: id, Seq: seq, Data: token}}).Marshal(
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("marshal %v: %v", typ, err)
-	}
-
-	return b
-}
-
 // replyTestWaiter is a forced probe's reply socket on loopback; it needs a raw ICMP socket.
 func replyTestWaiter(t *testing.T) replyWaiter {
 	t.Helper()

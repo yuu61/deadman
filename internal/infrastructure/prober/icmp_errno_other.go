@@ -4,5 +4,8 @@ package prober
 
 import "syscall"
 
-// errSendQueueFull is the report of a full output queue.
-const errSendQueueFull = syscall.ENOBUFS
+// The reports of an ICMP socket that the native echo path does not end its probe on.
+const (
+	errSendQueueFull   = syscall.ENOBUFS  // the output queue is full.
+	errMessageTooLarge = syscall.EMSGSIZE // only Windows reports it for a received message.
+)
