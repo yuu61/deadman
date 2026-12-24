@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/yuu61/deadman/internal/domain/monitor"
 	"github.com/yuu61/deadman/internal/presentation/resultbar"
 )
@@ -24,37 +26,48 @@ func (m Model) resultBar(snapshot monitor.Snapshot) string {
 		return m.plainResultBar(snapshot, n, lnBase)
 	}
 
-	var out, run strings.Builder
+	var out strings.Builder
 
-	for i := 0; i < n; {
-		level := resultbar.Level(snapshot.At(i), m.scale, lnBase, m.bar)
+	run := resultbar.NoLevel // the level of the run being drawn, once i > 0.
 
-		run.Reset()
+	for i := range n {
+		res := snapshot.At(i)
+		level := resultbar.Level(res, m.scale, lnBase, m.bar)
 
-		for i < n && resultbar.Level(snapshot.At(i), m.scale, lnBase, m.bar) == level {
-			// A success's glyph shares the run's level; do not bucket its RTT again.
-			glyph := m.bar.GlyphAt(level)
-			if level == resultbar.NoLevel {
-				glyph = resultbar.Glyph(snapshot.At(i), m.scale, lnBase, m.bar)
+		if i == 0 || level != run {
+			if i > 0 {
+				out.WriteString(ansi.ResetStyle)
 			}
 
-			run.WriteString(glyph)
+			out.WriteString(string(m.levelStyle(m.bar, level)))
 
-			i++
+			run = level
 		}
 
-		style := m.styleFail
-		if level != resultbar.NoLevel {
-			style = m.rttStyle(m.bar, level)
+		// The level already places a success; do not bucket its RTT again.
+		if level == resultbar.NoLevel {
+			out.WriteString(resultbar.Glyph(res, m.scale, lnBase, m.bar))
+		} else {
+			out.WriteString(m.bar.GlyphAt(level))
 		}
-
-		out.WriteString(style.Styled(run.String()))
 	}
+
+	out.WriteString(ansi.ResetStyle)
 
 	return out.String()
 }
 
-// The bar styles only add color, so a colorless terminal needs neither runs nor Render.
+// levelStyle is the style of a result at level: the failure fill for NoLevel, which no
+// success has.
+func (l *look) levelStyle(bar resultbar.Bar, level int) sgr {
+	if level == resultbar.NoLevel {
+		return l.styleFail
+	}
+
+	return l.rttStyle(bar, level)
+}
+
+// The bar styles only add color, so a colorless terminal needs no runs.
 func (m Model) plainResultBar(t monitor.Snapshot, n int, lnBase float64) string {
 	var out strings.Builder
 	out.Grow(n * len(m.bar.GlyphAt(0)))

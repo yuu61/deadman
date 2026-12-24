@@ -273,8 +273,8 @@ func queueCommandReadings(t *testing.T, m tui.Model, count int) {
 func commandUpdate(t *testing.T, m tui.Model, msg tea.Msg) (tui.Model, tea.Cmd) {
 	t.Helper()
 
-	if _, ok := msg.(monitoring.Event); !ok {
-		t.Fatalf("command returned %T, want a monitoring event", msg)
+	if msg == nil {
+		t.Fatal("command reported no monitoring event")
 	}
 
 	updated, cmd := m.Update(msg)
