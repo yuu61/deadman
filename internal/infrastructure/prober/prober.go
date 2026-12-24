@@ -9,8 +9,8 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-// pro-bing / LookupNetIP network strings that pin the address family during hostname
-// resolution; "" (for pro-bing) or "ip" (for LookupNetIP) lets the resolver choose.
+// LookupNetIP networks: "ip4" and "ip6" pin the address family a name resolves in, and "ip"
+// lets the resolver choose.
 const (
 	networkIPv4 = "ip4"
 	networkIPv6 = "ip6"
@@ -21,10 +21,13 @@ const (
 const usPerMs = 1000.0
 
 var familyNetworks = map[probe.Family]string{
-	probe.FamilyIPv4: networkIPv4,
-	probe.FamilyIPv6: networkIPv6,
+	probe.FamilyUnknown: networkAny,
+	probe.FamilyIPv4:    networkIPv4,
+	probe.FamilyIPv6:    networkIPv6,
 }
 
+// resolveNetwork is the network a name resolves in to pin family f; FamilyUnknown pins
+// none.
 func resolveNetwork(f probe.Family) string { return familyNetworks[f] }
 
 // New builds a pinger from a compiled plan, or refuses one that could never be sent: what

@@ -137,17 +137,12 @@ func (p *icmpPinger) resolve(ctx context.Context) (net.IP, int, error) {
 		return ip, zone, nil
 	}
 
-	netw := networkAny
-	if p.network != "" {
-		netw = p.network
-	}
-
 	name, _ := p.dest.Name()
 
 	ctx, cancel := context.WithTimeout(ctx, resolveTimeout)
 	defer cancel()
 
-	a, err := lookupFirst(ctx, netw, name)
+	a, err := lookupFirst(ctx, p.network, name)
 	if err != nil {
 		return nil, 0, errAddrFamily
 	}

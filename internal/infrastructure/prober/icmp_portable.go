@@ -35,10 +35,6 @@ func (p *icmpPinger) sendPortable(ctx context.Context) probe.Result {
 	pinger := probing.New(p.dest.String())
 	pinger.SetIPAddr(dest)
 
-	if p.network != "" {
-		pinger.SetNetwork(p.network)
-	}
-
 	pinger.SetPrivileged(p.privileged)
 	pinger.Count = 1
 	pinger.Timeout = icmpTimeout

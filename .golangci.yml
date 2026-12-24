@@ -238,8 +238,7 @@ linters:
 
     # --- 列挙・網羅性 ---
     # check は既定の switch だけ。mapliteral は対象にしない: OS は監視元のプラットフォームとしては未知の GOOS を
-    # そのまま通す開いた列挙で (対象の os= は Compile が 4 つに限る)、
-    # FamilyUnknown は解決時に決まるので、引き表 (sourceFlags・familyNetworks) は部分的であることが
+    # そのまま通す開いた列挙で (対象の os= は Compile が 4 つに限る)、引き表 (sourceFlags) は部分的であることが
     # 意図で、テストが網羅を保証している。
     # typeswitch も対象にしない: 閉じた型のマーカーメソッドは値レシーバなので、値型の case が揃っていても
     # *T の case まで求める。閉じた型の型 switch の網羅は gochecksumtype が見る。

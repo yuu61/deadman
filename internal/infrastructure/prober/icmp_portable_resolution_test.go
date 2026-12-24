@@ -41,7 +41,10 @@ func TestPortableNameTakesResolversFirstAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p := &icmpPinger{dest: compiled(t, probe.Spec{Addr: name}).Destination()}
+	p := &icmpPinger{
+		dest:    compiled(t, probe.Spec{Addr: name}).Destination(),
+		network: resolveNetwork(probe.FamilyUnknown),
+	}
 
 	resolved, err := p.resolvePortable(t.Context())
 	if err != nil || !resolved.IP.Equal(net.IP(first.AsSlice())) {
