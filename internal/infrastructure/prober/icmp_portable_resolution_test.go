@@ -14,7 +14,9 @@ import (
 )
 
 func TestPortableLiteralPreservesZone(t *testing.T) {
-	p := &icmpPinger{dest: compiled(t, probe.Spec{Addr: "fe80::1%en0"}).Destination()}
+	p := &icmpPinger{
+		dest: compiled(t, probe.Spec{Addr: "fe80::1%en0", Params: probe.Direct{}}).Destination(),
+	}
 
 	resolved, err := p.resolvePortable(t.Context())
 	if err != nil || resolved.Zone != "en0" || !resolved.IP.Equal(net.ParseIP("fe80::1")) {
@@ -41,7 +43,9 @@ func TestPortableNameTakesResolversFirstAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p := &icmpPinger{dest: compiled(t, probe.Spec{Addr: name}).Destination()}
+	p := &icmpPinger{
+		dest: compiled(t, probe.Spec{Addr: name, Params: probe.Direct{}}).Destination(),
+	}
 
 	resolved, err := p.resolvePortable(t.Context())
 	if err != nil || !resolved.IP.Equal(net.IP(first.AsSlice())) {
@@ -120,7 +124,10 @@ func TestPortableScopedLoopback(t *testing.T) {
 		for _, size := range []int{24, 8972} {
 			t.Run(strconv.Itoa(size), func(t *testing.T) {
 				p := &icmpPinger{
-					dest:       compiled(t, probe.Spec{Addr: "::1"}).Destination(),
+					dest: compiled(
+						t,
+						probe.Spec{Addr: "::1", Params: probe.Direct{}},
+					).Destination(),
 					source:     probe.SourceAddr(source),
 					privileged: true,
 					echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},

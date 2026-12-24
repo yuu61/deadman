@@ -139,7 +139,7 @@ func (l *recordingLog) Log(target monitor.Reading, now time.Time) bool {
 // Open reads the config through the port and hands its display directives and every
 // warning to the frontend; a read error starts no session at all.
 func TestOpen(t *testing.T) {
-	src := source(config.Target{Name: "h", Addr: "192.0.2.1"})
+	src := source(config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}})
 	src.cfg.Notes = []config.Note{{Name: "h", Addr: "192.0.2.1", UnterminatedQuote: true}}
 	src.cfg.Display = config.Display{Columns: map[string]bool{"MIN": false}, Glyph: "ascii"}
 	svc := NewService(Ports{NewPinger: fakePingers(nil), LoadConfig: src.load, Host: capable})
@@ -172,7 +172,7 @@ func TestOpen(t *testing.T) {
 // A reload that cannot read its config keeps the current rows, but the reason must
 // surface as a warning rather than the reload silently doing nothing.
 func TestReloadFailureSurfacesWarning(t *testing.T) {
-	src := source(config.Target{Name: "h", Addr: "192.0.2.1"})
+	src := source(config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}})
 	svc := NewService(Ports{NewPinger: fakePingers(nil), LoadConfig: src.load, Host: capable})
 	s, _ := openSession(t, svc, false)
 	before := s.gen
@@ -197,8 +197,8 @@ func TestBadTargetIsStaticRejectedRow(t *testing.T) {
 	svc := NewService(Ports{NewPinger: fakePingers(&[]string{"1.1.1.1"}), Host: capable})
 
 	rows, lines, loaded := svc.build(configOf(
-		config.Target{Name: "good", Addr: "8.8.8.8"},
-		config.Target{Name: "bad", Addr: "1.1.1.1"},
+		config.Target{Name: "good", Addr: "8.8.8.8", Params: probe.Direct{}},
+		config.Target{Name: "bad", Addr: "1.1.1.1", Params: probe.Direct{}},
 	))
 
 	want := []Line{
@@ -219,7 +219,7 @@ func TestRejectedDuplicateDoesNotConsumeID(t *testing.T) {
 	var assigned []string
 
 	rejectFirst := false
-	src := source(config.Target{Name: "same", Addr: "192.0.2.1"})
+	src := source(config.Target{Name: "same", Addr: "192.0.2.1", Params: probe.Direct{}})
 	log := &recordingLog{}
 	svc := NewService(Ports{
 		NewPinger: func(_ probe.Plan, id string) (probe.Pinger, error) {
@@ -340,7 +340,7 @@ func TestReloadCarriesHistoryAcrossDisplayAndCredentialEdits(t *testing.T) {
 // Fixing a rejected row starts monitoring with fresh statistics.
 func TestReloadReplacesFixedPlaceholder(t *testing.T) {
 	bad := []string{"1.1.1.1"}
-	src := source(config.Target{Name: "web", Addr: bad[0]})
+	src := source(config.Target{Name: "web", Addr: bad[0], Params: probe.Direct{}})
 	svc := NewService(Ports{NewPinger: fakePingers(&bad), LoadConfig: src.load, Host: capable})
 
 	s, _ := openSession(t, svc, false)
@@ -504,10 +504,12 @@ func TestRejectedRowsAreNeverProbedOrLogged(t *testing.T) {
 		log := &recordingLog{}
 		svc := NewService(
 			Ports{
-				NewPinger:  fakePingers(&[]string{"192.0.2.1"}),
-				LoadConfig: source(config.Target{Name: "bad", Addr: "192.0.2.1"}).load,
-				Host:       capable,
-				Log:        log,
+				NewPinger: fakePingers(&[]string{"192.0.2.1"}),
+				LoadConfig: source(
+					config.Target{Name: "bad", Addr: "192.0.2.1", Params: probe.Direct{}},
+				).load,
+				Host: capable,
+				Log:  log,
 			},
 		)
 		s, _ := openSession(t, svc, async)
@@ -547,7 +549,7 @@ func TestReloadDuplicateRowsKeepIndependentHistories(t *testing.T) {
 	s := newSession(t.Context(), sessionPorts{}, nil, nil, false)
 	t.Cleanup(s.Close)
 
-	spec := config.Target{Name: "same", Addr: "192.0.2.1"}
+	spec := config.Target{Name: "same", Addr: "192.0.2.1", Params: probe.Direct{}}
 	old, _, _ := svc.build(configOf(spec, spec))
 	old[0].target.Consume(probe.SuccessResult(10))
 	old[1].target.Consume(probe.SuccessResult(20))
@@ -608,7 +610,7 @@ func TestCanonicalAddressSurvivesReloadAndReachesLog(t *testing.T) {
 		"2001:4860:4860:0:0:0:0:8888": "2001:4860:4860::8888",
 	} {
 		log := &recordingLog{}
-		src := source(config.Target{Name: "host", Addr: raw})
+		src := source(config.Target{Name: "host", Addr: raw, Params: probe.Direct{}})
 		svc := NewService(
 			Ports{NewPinger: fakePingers(nil), LoadConfig: src.load, Host: capable, Log: log},
 		)
@@ -627,7 +629,9 @@ func TestCanonicalAddressSurvivesReloadAndReachesLog(t *testing.T) {
 			t.Fatalf("%s: snapshot = %+v, log = %+v", raw, before, log.lines)
 		}
 
-		src.cfg.Lines = []config.Line{config.Target{Name: "host", Addr: canonical}}
+		src.cfg.Lines = []config.Line{
+			config.Target{Name: "host", Addr: canonical, Params: probe.Direct{}},
+		}
 
 		reload(s)
 
@@ -688,8 +692,8 @@ func TestPingerFactoryIsToldTheRow(t *testing.T) {
 			return downPinger{}, nil
 		},
 		LoadConfig: source(
-			config.Target{Name: "a", Addr: "192.0.2.1"},
-			config.Target{Name: "b", Addr: "192.0.2.1"},
+			config.Target{Name: "a", Addr: "192.0.2.1", Params: probe.Direct{}},
+			config.Target{Name: "b", Addr: "192.0.2.1", Params: probe.Direct{}},
 		).load,
 		Host: capable,
 	})

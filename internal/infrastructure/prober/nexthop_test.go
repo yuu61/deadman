@@ -279,7 +279,10 @@ func loopbackPinger(t *testing.T, link linkTransport) *nexthopPinger {
 	for _, ifi := range ifaces {
 		if ifi.Flags&net.FlagLoopback != 0 && ifi.Flags&net.FlagUp != 0 {
 			return &nexthopPinger{
-				dest:      compiled(t, probe.Spec{Addr: "127.0.0.1"}).Destination(),
+				dest: compiled(
+					t,
+					probe.Spec{Addr: "127.0.0.1", Params: probe.Direct{}},
+				).Destination(),
 				nexthopIP: net.ParseIP("127.0.0.1").To4(),
 				family:    probe.FamilyIPv4,
 				source:    probe.SourceInterface(ifi.Name),

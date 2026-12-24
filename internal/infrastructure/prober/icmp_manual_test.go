@@ -18,7 +18,7 @@ import (
 )
 
 func TestICMPLoopback(t *testing.T) {
-	p, err := New(compiled(t, probe.Spec{Addr: "127.0.0.1"}), "row#1")
+	p, err := New(compiled(t, probe.Spec{Addr: "127.0.0.1", Params: probe.Direct{}}), "row#1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestICMPConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for _, a := range addrs {
-		plan := compiled(t, probe.Spec{Addr: a})
+		plan := compiled(t, probe.Spec{Addr: a, Params: probe.Direct{}})
 
 		wg.Go(func() {
 			p, err := New(plan, "row#1")
