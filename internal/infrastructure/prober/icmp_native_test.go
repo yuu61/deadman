@@ -188,6 +188,80 @@ func TestNativeEchoLoopback(t *testing.T) {
 	}
 }
 
+// A row's wait survives a larger reply to another row on this host. A raw socket on Windows
+// receives that reply too, and it does not fit the smaller row's buffer.
+func TestNativeEchoOutlivesALargerForeignReply(t *testing.T) {
+	if !directICMPAvailable() {
+		t.Skip("no ICMP socket can be opened on this host")
+	}
+
+	loopback := net.IPAddr{IP: net.IPv4(127, 0, 0, 1)}
+	row := func(size int) *icmpPinger {
+		return &icmpPinger{
+			dest: compiled(
+				t,
+				probe.Spec{Addr: loopback.String(), Params: probe.Direct{}},
+			).Destination(),
+			privileged: useICMPPrivileged(),
+			echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},
+		}
+	}
+
+	ctx, cancel := startReplyWait(t.Context())
+	defer cancel()
+
+	waiting := row(probe.DirectPayloadSize)
+
+	conn, err := waiting.listenNativeEcho(&loopback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	err = conn.SetDeadline(probeDeadline(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result := row(8972).sendNativeEcho(t.Context()); !result.IsSuccess() {
+		t.Fatalf("the larger row: %+v", result)
+	}
+
+	kind := echoKindOf(loopback.IP)
+	id, payload := nextProbeID(), echoPayload(probe.DirectPayloadSize)
+
+	var target net.Addr = &loopback
+	if !waiting.privileged {
+		target = &net.UDPAddr{IP: loopback.IP}
+	}
+
+	request := marshalEcho(t, kind.requestType, id, 1, payload)
+
+	start, err := writeNativeEcho(ctx, conn, request, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result := waiting.receiveNativeEcho(ctx, conn, loopback.IP, id, payload, start, kind)
+	if !result.IsSuccess() {
+		t.Fatalf("the waiting row: %+v", result)
+	}
+}
+
+// marshalEcho is an echo message of type typ carrying id, seq and token.
+func marshalEcho(t *testing.T, typ icmp.Type, id, seq int, token []byte) []byte {
+	t.Helper()
+
+	b, err := (&icmp.Message{Type: typ, Body: &icmp.Echo{ID: id, Seq: seq, Data: token}}).Marshal(
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("marshal %v: %v", typ, err)
+	}
+
+	return b
+}
+
 // congestedConn refuses the first writes as a full output queue does, and reports every
 // write to attempt.
 type congestedConn struct {
@@ -231,4 +305,59 @@ func TestNativeEchoRetriesAFullQueue(t *testing.T) {
 			t.Fatalf("a queue that stays full: %v", err)
 		}
 	})
+}
+
+// crowdedConn receives messages too large for the buffer before the reply it holds, or
+// until its deadline if it holds none.
+type crowdedConn struct {
+	net.PacketConn
+
+	oversized int
+	reply     []byte
+	from      net.Addr
+}
+
+func (c *crowdedConn) ReadFrom(buffer []byte) (int, net.Addr, error) {
+	if c.oversized > 0 {
+		c.oversized--
+
+		return 0, nil, &net.OpError{
+			Op: "read", Err: os.NewSyscallError("wsarecvfrom", errMessageTooLarge),
+		}
+	}
+
+	if c.reply == nil {
+		return 0, nil, os.ErrDeadlineExceeded
+	}
+
+	return copy(buffer, c.reply), c.from, nil
+}
+
+// Another row's oversized reply is no answer to this one, whichever way its wait ends.
+func TestNativeEchoSkipsOversizedMessages(t *testing.T) {
+	peer := net.IPv4(192, 0, 2, 1)
+	kind := echoKindOf(peer)
+	id, payload := nextProbeID(), echoPayload(probe.DirectPayloadSize)
+	reply := marshalEcho(t, kind.replyType, id, 1, payload)
+
+	for name, tc := range map[string]struct {
+		reply []byte
+		want  probe.ResultCode
+	}{
+		"answered": {reply, probe.Success},
+		"silent":   {nil, probe.Failed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := startReplyWait(t.Context())
+			defer cancel()
+
+			p := &icmpPinger{privileged: true}
+			conn := &crowdedConn{oversized: 3, reply: tc.reply, from: &net.IPAddr{IP: peer}}
+
+			result := p.receiveNativeEcho(ctx, conn, peer, id, payload, time.Now(), kind)
+			if result.Code != tc.want {
+				t.Fatalf("result = %+v, want code %v", result, tc.want)
+			}
+		})
+	}
 }

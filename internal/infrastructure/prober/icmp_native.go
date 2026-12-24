@@ -244,6 +244,10 @@ func (p *icmpPinger) nativeEchoPeer(dest *net.IPAddr) net.IPAddr {
 	return peer
 }
 
+// receiveNativeEcho waits for the probe's own reply. A raw socket also receives other rows'
+// replies; Windows reports one that does not fit the buffer as an error where the other
+// OSes truncate it. The buffer always holds the probe's own reply (echoReceiveSize), so
+// that error is skipped as every foreign reply is.
 func (p *icmpPinger) receiveNativeEcho(
 	ctx context.Context,
 	conn net.PacketConn,
@@ -257,6 +261,10 @@ func (p *icmpPinger) receiveNativeEcho(
 	for {
 		n, from, err := conn.ReadFrom(buffer)
 		received := time.Now()
+
+		if errors.Is(err, errMessageTooLarge) {
+			continue
+		}
 
 		if err != nil {
 			return unansweredResult(ctx, err)
