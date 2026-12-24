@@ -73,6 +73,12 @@ type Pinger interface {
 	Send(ctx context.Context) Result
 }
 
+// Closer is a Pinger that keeps resources between probes. Close releases the idle ones; it
+// is idempotent and safe alongside a canceled Send. A Pinger is closed once it is no longer
+// needed: by its generation's cancellation when it was monitored, or when its reload is
+// discarded when it never was.
+type Closer interface{ Close() }
+
 // Spec describes a probe using typed parameters, whose type selects the method. Compile
 // validates the parameters and fills defaults before adapters or identities can observe
 // them.

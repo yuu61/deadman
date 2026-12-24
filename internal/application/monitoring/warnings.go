@@ -25,18 +25,13 @@ type DroppedTokens struct {
 	Tokens []string
 }
 
-// TargetBuildFailed is a target that could not be built. Reason is its error as written
-// below presentation: the one kind of diagnostic text that comes from a lower layer, since
-// it names what the config got wrong (probe.Compile's and each adapter's own checks).
-type TargetBuildFailed struct {
-	Name   string
-	Addr   string
-	Reason string
-}
+// BuildFailures is how many targets could not be built. Each is a Rejected line of the
+// table, which says why.
+type BuildFailures struct{ Count int }
 
 func (UnterminatedQuote) diagnostic() {}
 func (DroppedTokens) diagnostic()     {}
-func (TargetBuildFailed) diagnostic() {}
+func (BuildFailures) diagnostic()     {}
 
 // noteWarnings reports what the parser had to guess on the config lines: an
 // unterminated quote, and tokens it could not route.

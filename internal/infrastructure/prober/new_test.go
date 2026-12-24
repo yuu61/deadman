@@ -209,7 +209,7 @@ func TestNewRefusesWhatThisOSCannotSend(t *testing.T) {
 			t.Errorf("%s on %s: New error %v, want one = %v", c.name, hostOS(), err, want)
 		}
 
-		if closer, ok := p.(interface{ Close() }); ok {
+		if closer, ok := p.(probe.Closer); ok {
 			closer.Close()
 		}
 	}
@@ -228,7 +228,7 @@ func TestEveryMethodBuildsItsCompiledParams(t *testing.T) {
 			t.Errorf("%s did not build: %v", c.name, err)
 		}
 
-		if closer, ok := p.(interface{ Close() }); ok {
+		if closer, ok := p.(probe.Closer); ok {
 			closer.Close()
 		}
 	}

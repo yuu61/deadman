@@ -1,7 +1,6 @@
 package monitor
 
 import (
-	"slices"
 	"strconv"
 
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -54,9 +53,7 @@ func Carry(fresh, live []*Target) {
 
 	for _, t := range fresh {
 		if old, ok := byID[t.id]; ok {
-			t.stats = old.stats
-			t.history = slices.Clone(old.history)
-			t.histNext, t.histLen, t.prevRTT = old.histNext, old.histLen, old.prevRTT
+			t.tally = old.clone()
 
 			delete(byID, t.id)
 		}

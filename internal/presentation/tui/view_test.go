@@ -433,7 +433,10 @@ func TestUnterminatedQuoteWarningShown(t *testing.T) {
 // TestICMPPrivilegeWarnings.
 func TestICMPPrivilegeWarningRenders(t *testing.T) {
 	o := testOptions{Scale: 10}
-	src := sourceOf([]config.Line{config.Target{Name: "a", Addr: "8.8.8.8"}}, o)
+	src := sourceOf(
+		[]config.Line{config.Target{Name: "a", Addr: "8.8.8.8", Params: probe.Direct{}}},
+		o,
+	)
 	m := openModel(t, testService(stubHost{noDirectICMP: true}, src), o)
 
 	_, out := drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -835,7 +838,7 @@ func TestReloadPreservesScaleAndPrecision(t *testing.T) {
 // as it keeps the other preferences with a key. A failed reload changes nothing to compare
 // the next one with.
 func TestReloadKeepsToggledColumnsUnlessTheFileChangesThem(t *testing.T) {
-	lines := []config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}
+	lines := []config.Line{config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}}}
 	src := sourceOf(lines, testOptions{})
 	m := openModel(t, testService(stubHost{}, src), testOptions{})
 	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})

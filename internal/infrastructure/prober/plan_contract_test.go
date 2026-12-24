@@ -172,7 +172,7 @@ func FuzzCompiledPlansBuild(f *testing.F) {
 
 			checkSendable(t, plan, p)
 
-			if closer, ok := p.(interface{ Close() }); ok {
+			if closer, ok := p.(probe.Closer); ok {
 				closer.Close()
 			}
 		}

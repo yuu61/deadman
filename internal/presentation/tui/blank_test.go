@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/yuu61/deadman/internal/application/config"
+	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
 func TestViewBlankRows(t *testing.T) {
@@ -19,10 +20,10 @@ func TestViewBlankRows(t *testing.T) {
 			name: "leading consecutive and trailing",
 			lines: []config.Line{
 				config.Blank{},
-				config.Target{Name: "host1", Addr: "192.0.2.1"},
+				config.Target{Name: "host1", Addr: "192.0.2.1", Params: probe.Direct{}},
 				config.Blank{},
 				config.Blank{},
-				config.Target{Name: "host2", Addr: "192.0.2.2"},
+				config.Target{Name: "host2", Addr: "192.0.2.2", Params: probe.Direct{}},
 				config.Blank{},
 				config.Blank{},
 			},
@@ -57,9 +58,9 @@ func TestViewBlankRows(t *testing.T) {
 func TestViewScrollsBlankRows(t *testing.T) {
 	m := newModel(t, []config.Line{
 		config.Blank{},
-		config.Target{Name: "host1", Addr: "192.0.2.1"},
+		config.Target{Name: "host1", Addr: "192.0.2.1", Params: probe.Direct{}},
 		config.Blank{},
-		config.Target{Name: "host2", Addr: "192.0.2.2"},
+		config.Target{Name: "host2", Addr: "192.0.2.2", Params: probe.Direct{}},
 		config.Blank{},
 	}, testOptions{})
 	m, out := drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 7})
@@ -77,9 +78,9 @@ func TestViewScrollsBlankRows(t *testing.T) {
 
 func TestTwoColumnBlankRows(t *testing.T) {
 	m := newModel(t, []config.Line{
-		config.Target{Name: "host1", Addr: "192.0.2.1"},
+		config.Target{Name: "host1", Addr: "192.0.2.1", Params: probe.Direct{}},
 		config.Blank{},
-		config.Target{Name: "host2", Addr: "192.0.2.2"},
+		config.Target{Name: "host2", Addr: "192.0.2.2", Params: probe.Direct{}},
 		config.Blank{},
 	}, testOptions{Cols: 2})
 	m, out := drive(t, m, tea.WindowSizeMsg{Width: 300, Height: 40})
@@ -102,9 +103,9 @@ func TestTwoColumnBlankRows(t *testing.T) {
 func TestViewReloadsSeparatorBlank(t *testing.T) {
 	src := sourceOf([]config.Line{
 		config.Separator{Label: "First"},
-		config.Target{Name: "host1", Addr: "192.0.2.1"},
+		config.Target{Name: "host1", Addr: "192.0.2.1", Params: probe.Direct{}},
 		config.Separator{Label: "Second"},
-		config.Target{Name: "host2", Addr: "192.0.2.2"},
+		config.Target{Name: "host2", Addr: "192.0.2.2", Params: probe.Direct{}},
 	}, testOptions{})
 	m := openModel(t, testService(stubHost{}, src), testOptions{})
 	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})

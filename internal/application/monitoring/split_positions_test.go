@@ -10,7 +10,7 @@ import (
 )
 
 func TestColumnBreakBoundariesPreserveIdentityAndHistory(t *testing.T) {
-	spec := config.Target{Name: "host", Addr: "192.0.2.1"}
+	spec := config.Target{Name: "host", Addr: "192.0.2.1", Params: probe.Direct{}}
 	src := source(spec, spec)
 	svc := NewService(Ports{NewPinger: fakePingers(nil), LoadConfig: src.load, Host: capable})
 

@@ -58,7 +58,7 @@ func TestReloadPreparationDoesNotBlockUpdates(t *testing.T) {
 				case <-release:
 				}
 			}
-			spec := config.Target{Name: "kept", Addr: "192.0.2.1"}
+			spec := config.Target{Name: "kept", Addr: "192.0.2.1", Params: probe.Direct{}}
 			reads := 0
 			scripted := newReplies()
 			svc := monitoring.NewService(monitoring.Ports{
@@ -81,7 +81,10 @@ func TestReloadPreparationDoesNotBlockUpdates(t *testing.T) {
 					}
 
 					return config.Config{
-						Lines: []config.Line{spec, config.Target{Name: "new", Addr: "192.0.2.2"}},
+						Lines: []config.Line{
+							spec,
+							config.Target{Name: "new", Addr: "192.0.2.2", Params: probe.Direct{}},
+						},
 					}, nil
 				},
 				Host: stubHost{},
@@ -179,7 +182,9 @@ func TestProgramExitReleasesUndeliveredReload(t *testing.T) {
 			}
 
 			return config.Config{
-				Lines: []config.Line{config.Target{Name: "late", Addr: "192.0.2.1"}},
+				Lines: []config.Line{
+					config.Target{Name: "late", Addr: "192.0.2.1", Params: probe.Direct{}},
+				},
 			}, nil
 		},
 		Host: stubHost{},
@@ -266,12 +271,16 @@ func TestReloadAppliesOnlyLatestRequest(t *testing.T) {
 	svc, built := countingService(src)
 	m := idleModel(t, svc, testOptions{})
 
-	src.cfg = config.Config{Lines: []config.Line{config.Target{Name: "old", Addr: "192.0.2.1"}}}
+	src.cfg = config.Config{
+		Lines: []config.Line{config.Target{Name: "old", Addr: "192.0.2.1", Params: probe.Direct{}}},
+	}
 	m, firstCommand := updateModel(t, m, reloadMsg{})
 	firstCommand()
 
 	first := m.inbox.take() // delivered only after the second.
-	src.cfg = config.Config{Lines: []config.Line{config.Target{Name: "new", Addr: "192.0.2.2"}}}
+	src.cfg = config.Config{
+		Lines: []config.Line{config.Target{Name: "new", Addr: "192.0.2.2", Params: probe.Direct{}}},
+	}
 	m, secondCommand := updateModel(t, m, reloadMsg{})
 	m, _ = deliver(t, m, secondCommand)
 
@@ -292,7 +301,10 @@ func TestReloadAppliesOnlyLatestRequest(t *testing.T) {
 }
 
 func TestFailedReloadKeepsSessionRunning(t *testing.T) {
-	src := sourceOf([]config.Line{config.Target{Name: "kept", Addr: "192.0.2.1"}}, testOptions{})
+	src := sourceOf(
+		[]config.Line{config.Target{Name: "kept", Addr: "192.0.2.1", Params: probe.Direct{}}},
+		testOptions{},
+	)
 	m := openModel(t, testService(stubHost{}, src), testOptions{Async: true})
 
 	// Once the row's probe waits for its reply, only the reload has an event to deliver.
@@ -313,7 +325,10 @@ func TestFailedReloadKeepsSessionRunning(t *testing.T) {
 }
 
 func TestCloseCancelsReplacementAndIgnoresReloadCompletion(t *testing.T) {
-	src := sourceOf([]config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}, testOptions{})
+	src := sourceOf(
+		[]config.Line{config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}}},
+		testOptions{},
+	)
 	svc, built := countingService(src)
 	m := idleModel(t, svc, testOptions{})
 	original := m // run's deferred Close holds this copy throughout the program.
@@ -350,7 +365,7 @@ func TestSpinnerStepsPerRound(t *testing.T) {
 	}{{false, 1}, {true, 2}} {
 		m := newModel(
 			t,
-			[]config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}},
+			[]config.Line{config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}}},
 			testOptions{Async: c.async},
 		)
 
@@ -402,7 +417,7 @@ func TestFailedReloadRecomputesTheLayout(t *testing.T) {
 // The next applied reload takes the failure away.
 func TestFailedReloadKeepsTheConfigWarnings(t *testing.T) {
 	lines := []config.Line{
-		config.Target{Name: "h", Addr: "192.0.2.1"},
+		config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
 		config.Malformed{Name: "bad", Addr: "192.0.2.2", Problem: "no relay"},
 	}
 	src := sourceOf(lines, testOptions{})

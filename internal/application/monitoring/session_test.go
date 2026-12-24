@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -60,11 +61,11 @@ func testSession(t *testing.T, p probe.Pinger, async bool) (*Session, []entry) {
 	svc := NewService(Ports{
 		NewPinger: func(probe.Plan, string) (probe.Pinger, error) { return p, nil },
 		LoadConfig: source(
-			config.Target{Name: "a", Addr: "192.0.2.1"},
+			config.Target{Name: "a", Addr: "192.0.2.1", Params: probe.Direct{}},
 			config.Separator{},
 			config.Blank{},
 			config.Malformed{Name: "rejected", Addr: "192.0.2.3", Problem: "invalid config"},
-			config.Target{Name: "b", Addr: "192.0.2.2"},
+			config.Target{Name: "b", Addr: "192.0.2.2", Params: probe.Direct{}},
 		).load,
 		Host: capable,
 	})
@@ -265,7 +266,9 @@ func TestSessionAppliesOnlyTheLatestReload(t *testing.T) {
 		Host:       capable,
 	})
 	s, _ := openSession(t, svc, false)
-	src.cfg.Lines = []config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}
+	src.cfg.Lines = []config.Line{
+		config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+	}
 
 	late := mustEvent(t, s.Reload())
 	latest := mustEvent(t, s.Reload())
@@ -365,9 +368,11 @@ func TestSessionWaitsThroughPort(t *testing.T) {
 	var waited []time.Duration
 
 	svc := NewService(Ports{
-		NewPinger:  fakePingers(nil),
-		LoadConfig: source(config.Target{Name: "a", Addr: "192.0.2.1"}).load,
-		Host:       capable,
+		NewPinger: fakePingers(nil),
+		LoadConfig: source(
+			config.Target{Name: "a", Addr: "192.0.2.1", Params: probe.Direct{}},
+		).load,
+		Host: capable,
 		// The wait reports the full delay even once the session has ended.
 		Wait: func(_ context.Context, d time.Duration) bool {
 			waited = append(waited, d)
@@ -430,8 +435,8 @@ func TestSessionSpacesSequentialProbes(t *testing.T) {
 	s, waited := pacedSession(
 		t,
 		false,
-		config.Target{Name: "a", Addr: "192.0.2.1"},
-		config.Target{Name: "b", Addr: "192.0.2.2"},
+		config.Target{Name: "a", Addr: "192.0.2.1", Params: probe.Direct{}},
+		config.Target{Name: "b", Addr: "192.0.2.2", Params: probe.Direct{}},
 	)
 	now := time.Now()
 
@@ -466,8 +471,8 @@ func TestSessionKeepsParallelRoundsOneSecondApart(t *testing.T) {
 			s, waited := pacedSession(
 				t,
 				true,
-				config.Target{Name: "a", Addr: "192.0.2.1"},
-				config.Target{Name: "b", Addr: "192.0.2.2"},
+				config.Target{Name: "a", Addr: "192.0.2.1", Params: probe.Direct{}},
+				config.Target{Name: "b", Addr: "192.0.2.2", Params: probe.Direct{}},
 			)
 			begin := time.Now()
 
@@ -554,9 +559,11 @@ func TestSessionReloadCarriesHistoryAndReleasesOldAdapters(t *testing.T) {
 	newPinger := &closingPinger{closed: make(chan struct{}, 2)}
 	current := oldPinger
 	svc := NewService(Ports{
-		NewPinger:  func(probe.Plan, string) (probe.Pinger, error) { return current, nil },
-		LoadConfig: source(config.Target{Name: "h", Addr: "192.0.2.1"}).load,
-		Host:       capable,
+		NewPinger: func(probe.Plan, string) (probe.Pinger, error) { return current, nil },
+		LoadConfig: source(
+			config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+		).load,
+		Host: capable,
 	})
 	s, _ := openSession(t, svc, false)
 
@@ -588,10 +595,12 @@ func TestSessionReloadCarriesHistoryAndReleasesOldAdapters(t *testing.T) {
 func TestRowsAndTransitionsAreDetached(t *testing.T) {
 	log := &recordingLog{}
 	svc := NewService(Ports{
-		NewPinger:  fakePingers(nil),
-		LoadConfig: source(config.Target{Name: "h", Addr: "192.0.2.1"}).load,
-		Host:       capable,
-		Log:        log,
+		NewPinger: fakePingers(nil),
+		LoadConfig: source(
+			config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+		).load,
+		Host: capable,
+		Log:  log,
 	})
 	s, _ := openSession(t, svc, false)
 	table := s.Table()
@@ -653,36 +662,78 @@ func TestRowsAndTransitionsAreDetached(t *testing.T) {
 func TestSessionReportsDroppedLogLines(t *testing.T) {
 	log := &recordingLog{}
 	svc := NewService(Ports{
-		NewPinger:  fakePingers(nil),
-		LoadConfig: source(config.Target{Name: "h", Addr: "192.0.2.1"}).load,
-		Host:       capable,
-		Log:        log,
+		NewPinger: fakePingers(nil),
+		LoadConfig: source(
+			config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+		).load,
+		Host: capable,
+		Log:  log,
 	})
 	s, _ := openSession(t, svc, true)
 
-	result := func() Transition {
-		return s.Update(
+	result := func() Recorded {
+		out := s.Update(
 			probeResult{index: 0, generation: s.gen.id, result: probe.SuccessResult(5)},
 			time.Now(),
 		)
+		if out.Recorded == nil {
+			t.Fatal("a result of the live generation was not recorded")
+		}
+
+		return *out.Recorded
 	}
 
-	if out := result(); out.LogDropped != 0 {
-		t.Fatalf("logged result reported %d dropped lines", out.LogDropped)
+	if got := result(); got.LogDropped != 0 {
+		t.Fatalf("logged result reported %d dropped lines", got.LogDropped)
 	}
 
 	log.full = true
 
 	for want := 1; want <= 2; want++ {
-		if out := result(); out.Recorded == nil || out.LogDropped != want {
-			t.Fatalf("dropped line %d reported LogDropped=%d (recorded=%v)",
-				want, out.LogDropped, out.Recorded != nil)
+		if got := result(); got.LogDropped != want {
+			t.Fatalf("dropped line %d reported LogDropped=%d", want, got.LogDropped)
 		}
 	}
 
 	log.full = false
 
-	if out := result(); out.LogDropped != 0 {
-		t.Fatalf("logged result after drops reported %d", out.LogDropped)
+	if got := result(); got.LogDropped != 0 {
+		t.Fatalf("logged result after drops reported %d", got.LogDropped)
+	}
+}
+
+// Each recorded result carries the log's storage failure of the moment, and none once the
+// log writes again; without a log there is none to carry.
+func TestSessionReportsLogFailureWithEachResult(t *testing.T) {
+	failure := errors.New("disk full")
+
+	for name, log := range map[string]*recordingLog{"log": {}, "no log": nil} {
+		t.Run(name, func(t *testing.T) {
+			ports := Ports{
+				NewPinger: fakePingers(nil),
+				LoadConfig: source(
+					config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+				).load,
+				Host: capable,
+			}
+			if log != nil {
+				ports.Log = log
+			}
+
+			s, _ := openSession(t, NewService(ports), true)
+
+			for _, want := range []error{nil, failure, failure, nil} {
+				if log == nil {
+					want = nil
+				} else {
+					log.err = want
+				}
+
+				out := s.Update(probeResult{result: probe.SuccessResult(5)}, time.Now())
+				if out.Recorded == nil || !errors.Is(out.Recorded.LogError, want) {
+					t.Fatalf("recorded = %+v, want it with the failure %v", out.Recorded, want)
+				}
+			}
+		})
 	}
 }

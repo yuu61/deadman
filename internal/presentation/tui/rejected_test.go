@@ -14,7 +14,7 @@ func TestRejectedRowsProjectResultsAndSurviveReset(t *testing.T) {
 	src := sourceOf([]config.Line{
 		config.Malformed{Name: "bad", Addr: "192.0.2.1", Problem: "invalid config"},
 		config.Separator{},
-		config.Target{Name: "good", Addr: "192.0.2.2"},
+		config.Target{Name: "good", Addr: "192.0.2.2", Params: probe.Direct{}},
 	}, testOptions{})
 	m := openModel(t, testService(stubHost{}, src), testOptions{Async: true})
 
@@ -38,7 +38,11 @@ func TestRejectedRowsProjectResultsAndSurviveReset(t *testing.T) {
 		t.Fatal("reset lost static row or retained statistics")
 	}
 
-	src.cfg.Lines[0] = config.Target{Name: "bad", Addr: "192.0.2.1"} // the line is fixed.
+	src.cfg.Lines[0] = config.Target{
+		Name:   "bad",
+		Addr:   "192.0.2.1",
+		Params: probe.Direct{},
+	} // the line is fixed.
 
 	m, _ = drive(t, m, reloadMsg{})
 	if isRejected(m.rows()[0]) || snapshotAt(t, m, 0).Name != "bad" ||

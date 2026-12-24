@@ -242,15 +242,6 @@ func (m Model) showTransition(out monitoring.Transition) Model {
 		m = m.showRecorded(*out.Recorded)
 	}
 
-	if out.LogDropped > 0 {
-		m = m.showLogDropped(out.LogDropped)
-	}
-
-	// Only a recorded result carries the log's status; other transitions leave it nil.
-	if out.Recorded != nil {
-		m = m.showLogHealth(out.LogError)
-	}
-
 	return m
 }
 
@@ -282,7 +273,7 @@ func (m Model) showProbing(out monitoring.Transition) Model {
 }
 
 // showRecorded follows a recorded row to its new reading, which also ends its probe of
-// the round, widening the stat columns if it needs them wider.
+// the round, widening the stat columns if it needs them wider, and shows how the log fared.
 func (m Model) showRecorded(r monitoring.Recorded) Model {
 	if row, ok := m.lines[r.Index].(monitoring.Monitored); ok {
 		row.Target = row.Target.Advance(r.Reading)
@@ -293,7 +284,15 @@ func (m Model) showRecorded(r monitoring.Recorded) Model {
 		m.inflight[r.Index] = false
 	}
 
-	return m.growStatWidths(r.Reading.Stats)
+	m = m.growStatWidths(r.Reading.Stats)
+
+	if r.LogDropped > 0 {
+		m = m.showLogDropped(r.LogDropped)
+	}
+
+	m = m.showLogHealth(r.LogError)
+
+	return m
 }
 
 // showLogDropped shows how many result lines the log has dropped. The warning's first
