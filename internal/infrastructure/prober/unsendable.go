@@ -17,7 +17,8 @@ var errInterfaceSource = errors.New(
 // that refuses a row for the OS: such a row would build and then read ? on every round,
 // with nothing on the screen to say why. It lists what is known not to work, so an OS
 // nobody has tried keeps the portable methods. What the host lacks rather than the OS (a
-// privilege, an installed command) is not its to judge.
+// privilege, an installed command) is not its to judge. --check does not ask it: a
+// configuration may be checked on another host than the one that monitors with it.
 func unsendableOn(os probe.OS, plan probe.Plan) error {
 	switch p := plan.Params().(type) {
 	case probe.Direct:

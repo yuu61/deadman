@@ -86,28 +86,3 @@ func (w *capWriter) Write(p []byte) (int, error) {
 }
 
 func (w *capWriter) String() string { return w.buf.String() }
-
-// validateOperands returns an error for the first value that begins with '-'. These
-// values are placed as BARE operands in a subprocess argv — an ssh relay host, an
-// `ip netns/vrf` namespace name, or a ping destination address — so the spawned
-// tool's getopt would parse a leading-'-' token as an option rather than an operand
-// (argument injection). The dangerous case is an ssh relay of "-oProxyCommand=..." which
-// makes ssh run an arbitrary local command at deadman's privilege; the milder cases
-// redirect the probe into an unintended flag. A legitimate host/address/namespace never
-// begins with '-'. Values consumed as a PRECEDING flag's argument (community after -c,
-// user after -l, key after -i, source after -I/-S) are not operands and are not passed
-// here. New surfaces the error so the target degrades to a permanent failure glyph
-// with a startup warning rather than aborting the program, and Check surfaces it to
-// --check (argvOperandError lists the operands).
-func validateOperands(values ...string) error {
-	for _, v := range values {
-		if strings.HasPrefix(v, "-") {
-			return fmt.Errorf(
-				"operand %q must not start with '-' (it would be parsed as a command-line option)",
-				v,
-			)
-		}
-	}
-
-	return nil
-}

@@ -114,12 +114,9 @@ func (s SSH) compile(dest Destination) (Params, error) {
 		return nil, err
 	}
 
-	switch s.OS {
-	case OSLinux, OSDarwin, OSFreeBSD, OSJUNOS:
-	case OSWindows:
-		return nil, errors.New("unsupported Windows relay ping")
-	default:
-		return nil, errors.New("ssh requires os=Linux, Darwin, FreeBSD or JUNOS")
+	err = checkRelayOS(s.OS)
+	if err != nil {
+		return nil, err
 	}
 
 	src, err := relaySource(s.OS, s.Source)
@@ -139,7 +136,24 @@ func (s SSH) compile(dest Destination) (Params, error) {
 		return nil, err
 	}
 
+	err = checkOperands(s.Host, dest.String())
+	if err != nil {
+		return nil, err
+	}
+
 	return s, nil
+}
+
+// checkRelayOS refuses a relay whose ping's dialect is not known here.
+func checkRelayOS(os OS) error {
+	switch os {
+	case OSLinux, OSDarwin, OSFreeBSD, OSJUNOS:
+		return nil
+	case OSWindows:
+		return errors.New("unsupported Windows relay ping")
+	default:
+		return errors.New("ssh requires os=Linux, Darwin, FreeBSD or JUNOS")
+	}
 }
 
 // OpenSSH's inline user overrides -l. Resolve it before deriving the row identity.

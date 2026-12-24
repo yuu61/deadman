@@ -2,7 +2,6 @@ package prober
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 
@@ -110,30 +109,10 @@ func buildableSpecs(addr, relay, name, value, secret string) []probe.Spec {
 	return specs
 }
 
-// operands are the compiled values a mode puts in its argv as bare operands, where a
-// leading '-' would read as an option. Building such a plan is the one refusal the
-// adapters add to Compile's.
-func operands(plan probe.Plan) []string {
-	dest := plan.Destination().String()
-
-	switch p := plan.Params().(type) {
-	case probe.Netns:
-		return []string{p.Name, dest}
-	case probe.VRF:
-		return []string{p.Name, dest}
-	case probe.SSH:
-		return []string{p.Host, dest}
-	case probe.Direct, probe.TCP, probe.QUIC, probe.Nexthop, probe.SNMP, probe.RouterOS:
-		return nil // sent through sockets, or as a value of a preceding option.
-	default:
-		return nil
-	}
-}
-
 // A plan Compile accepts builds, and what its adapter built can be sent every round: no
-// argv value holds a NUL, which no exec can pass, and the RouterOS URL is one a request
-// can be made of, naming the compiled host and port. The only refusal left to the
-// adapters is an option-like operand.
+// argv value holds a NUL, which no exec can pass, or is an operand the command would read
+// as an option, and the RouterOS URL is one a request can be made of, naming the compiled
+// host and port.
 func FuzzCompiledPlansBuild(f *testing.F) {
 	addPlanSeeds(f)
 
@@ -144,22 +123,8 @@ func FuzzCompiledPlansBuild(f *testing.F) {
 				continue
 			}
 
-			optionLike := slices.ContainsFunc(operands(plan), func(v string) bool {
-				return strings.HasPrefix(v, "-")
-			})
-
 			// What this OS cannot send is New's to refuse (TestNewRefusesWhatThisOSCannotSend);
 			// here every plan is tried on every OS.
-			err = Check(plan)
-			if (err != nil) != optionLike {
-				t.Fatalf("%s: option-like=%v but Check(%+v) = %v",
-					plan.Method(), optionLike, plan.Params(), err)
-			}
-
-			if optionLike {
-				continue
-			}
-
 			p, err := build(plan, "row#1")
 			if err != nil {
 				t.Fatalf(
@@ -184,16 +149,7 @@ func checkSendable(t *testing.T, plan probe.Plan, p probe.Pinger) {
 
 	switch built := p.(type) {
 	case *subprocessPinger:
-		args := built.buildArgs()
-		checkArgv(t, plan, args)
-
-		if !built.ssh && args[len(args)-1] != plan.Destination().String() {
-			t.Fatalf("%s: argv %q does not end with the destination", plan.Method(), args)
-		}
-
-		if built.os == probe.OSJUNOS && args[len(built.wrapper)+1] != plan.Destination().String() {
-			t.Fatalf("JUNOS argv %q does not place the destination after ping", args)
-		}
+		checkArgv(t, plan, built)
 	case *tcpPinger:
 		if built.dest != plan.Destination() {
 			t.Fatalf("tcp destination %v differs from plan %v", built.dest, plan.Destination())
@@ -205,12 +161,58 @@ func checkSendable(t *testing.T, plan probe.Plan, p probe.Pinger) {
 	}
 }
 
-func checkArgv(t *testing.T, plan probe.Plan, args []string) {
+// checkArgv checks the command line of a relayed ping. Its operands are the words the
+// commands take by position: the wrapper's last (the ssh host, or the namespace's or VRF's
+// name), and the ping's destination, which JUNOS takes right after ping and the others
+// last. Every other word is a command, a flag or a flag's argument.
+func checkArgv(t *testing.T, plan probe.Plan, built *subprocessPinger) {
 	t.Helper()
 
+	args := built.buildArgs()
 	for _, arg := range args {
 		if strings.ContainsRune(arg, 0) {
 			t.Fatalf("%s: argv value %q holds a NUL: %+v", plan.Method(), arg, plan.Params())
+		}
+	}
+
+	var name string
+
+	switch p := plan.Params().(type) {
+	case probe.Netns:
+		name = p.Name
+	case probe.VRF:
+		name = p.Name
+	case probe.SSH:
+		name = p.Host
+	case probe.Direct, probe.TCP, probe.QUIC, probe.Nexthop, probe.SNMP, probe.RouterOS:
+		t.Fatalf("%s built a command", plan.Method())
+	default:
+		t.Fatalf("unknown parameters %T", p)
+	}
+
+	if got := args[len(built.wrapper)-1]; got != name {
+		t.Fatalf("%s: argv %q takes %q where %q goes", plan.Method(), args, got, name)
+	}
+
+	dest := plan.Destination().String()
+	at, word := len(args)-1, dest
+
+	switch {
+	case built.os == probe.OSJUNOS:
+		at = len(built.wrapper) + 1
+	case built.ssh:
+		word = shellQuote(dest) // the relay's shell splits the command line again.
+	default:
+		// The local ping takes the destination as it is.
+	}
+
+	if args[at] != word {
+		t.Fatalf("%s: argv %q takes %q where %q goes", plan.Method(), args, args[at], word)
+	}
+
+	for _, operand := range []string{name, dest} {
+		if strings.HasPrefix(operand, "-") {
+			t.Fatalf("%s: argv %q reads operand %q as an option", plan.Method(), args, operand)
 		}
 	}
 }

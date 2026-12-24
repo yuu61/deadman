@@ -193,16 +193,10 @@ func TestUnsendableOn(t *testing.T) {
 	}
 }
 
-// New refuses what this OS cannot send and builds the rest. Check, which --check runs,
-// accepts them all: the config may be checked on another host than the one that uses it.
+// New refuses what this OS cannot send and builds the rest.
 func TestNewRefusesWhatThisOSCannotSend(t *testing.T) {
 	for _, c := range sendCases() {
 		plan := compiled(t, c.spec)
-
-		err := Check(plan)
-		if err != nil {
-			t.Errorf("%s: Check = %v, want no error on any OS", c.name, err)
-		}
 
 		p, err := New(plan, "row#1")
 		if want := c.unsendable(hostOS()); (err != nil) != want {
