@@ -12,7 +12,7 @@ func TestResolveNetwork(t *testing.T) {
 	cases := map[probe.Family]string{
 		probe.FamilyIPv4:    networkIPv4,
 		probe.FamilyIPv6:    networkIPv6,
-		probe.FamilyUnknown: "",
+		probe.FamilyUnknown: networkAny,
 	}
 	for family, want := range cases {
 		if got := resolveNetwork(family); got != want {
@@ -22,7 +22,7 @@ func TestResolveNetwork(t *testing.T) {
 }
 
 func TestNewICMPPingerNetwork(t *testing.T) {
-	for family, want := range map[probe.Family]string{probe.FamilyUnknown: "", probe.FamilyIPv6: "ip6"} {
+	for family, want := range map[probe.Family]string{probe.FamilyUnknown: "ip", probe.FamilyIPv6: "ip6"} {
 		p, err := New(
 			compiled(
 				t,

@@ -24,18 +24,13 @@ func (p *icmpPinger) resolvePortable(ctx context.Context) (*net.IPAddr, error) {
 		return &net.IPAddr{IP: net.IP(a.AsSlice()), Zone: a.Zone()}, nil
 	}
 
-	network := p.network
-	if network == "" {
-		network = networkAny
-	}
-
 	name, _ := p.dest.Name()
 
 	ctx, cancel := context.WithTimeout(ctx, resolveTimeout)
 	defer cancel()
 
 	// The resolver's first address, as on Linux (icmp_linux.go) and in the other methods.
-	chosen, err := lookupFirst(ctx, network, name)
+	chosen, err := lookupFirst(ctx, p.network, name)
 	if err != nil {
 		return nil, err
 	}

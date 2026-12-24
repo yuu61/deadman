@@ -24,7 +24,7 @@ const quicTimeout = 5 * time.Second
 type quicPinger struct {
 	dest      probe.Destination // a name is resolved per Send.
 	port      string            // dial port, validated at construction.
-	network   string            // LookupNetIP network: "ip4"/"ip6" pins resolve_family, "ip" = either.
+	network   string            // LookupNetIP network, fixed by resolve_family=.
 	tlsConfig *tls.Config
 	config    *quic.Config
 }
@@ -42,18 +42,10 @@ func newQUICPinger(dest probe.Destination, params probe.QUIC) (probe.Pinger, err
 		ServerName:         params.SNI,
 	}
 
-	// resolve_family pins a dual-stack hostname to A (ip4) or AAAA (ip6) records, like the
-	// direct-ICMP path; unset lets the resolver choose. It is applied only to hostname
-	// resolution — an IP literal already fixes its family.
-	network := resolveNetwork(params.Family)
-	if network == "" {
-		network = networkAny
-	}
-
 	return &quicPinger{
 		dest:      dest,
 		port:      params.Port.String(),
-		network:   network,
+		network:   resolveNetwork(params.Family),
 		tlsConfig: tlsConfig,
 		// quic-go gives up on a silent peer by itself, after 5 seconds unless told
 		// otherwise. Past the probe's own timeout, that leaves the context to end the dial.

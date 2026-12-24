@@ -31,7 +31,7 @@ const (
 type icmpPinger struct {
 	dest       probe.Destination
 	source     probe.Source
-	network    string // "ip4"/"ip6" to pin the resolve family (resolve_family=), "" for auto.
+	network    string // LookupNetIP network, fixed by resolve_family=.
 	privileged bool
 	echo       probe.EchoOptions
 }
