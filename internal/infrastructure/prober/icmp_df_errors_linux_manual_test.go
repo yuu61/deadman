@@ -101,7 +101,7 @@ func TestICMPQueuedErrors(t *testing.T) {
 				})
 			}
 
-			if result := pr.recv(conn.rc, peer, start); result.Code != tc.want {
+			if result := pr.recv(t.Context(), conn.rc, peer, start); result.Code != tc.want {
 				t.Fatalf("result = %+v, want %v", result, tc.want)
 			}
 		})

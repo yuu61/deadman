@@ -4,7 +4,6 @@ package prober
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -107,29 +106,4 @@ func (w *kernelReplyWaiter) wait(
 	}
 
 	return rtt, true, nil
-}
-
-// awaitExpiry waits for ctx to end when err is a timeout and ctx's deadline has passed, and
-// returns at once otherwise. A socket given the same deadline can time out before the
-// context's own timer fires; only the ended context tells whose deadline it was.
-func awaitExpiry(ctx context.Context, err error) {
-	if deadline, ok := ctx.Deadline(); ok && isTimeout(err) && !time.Now().Before(deadline) {
-		<-ctx.Done()
-	}
-}
-
-// echoReadError treats the probe's response deadline as loss (nil), while preserving
-// caller cancellation and socket failures as unobserved results.
-func echoReadError(ctx context.Context, readErr error) error {
-	awaitExpiry(ctx, readErr)
-
-	if ctx.Err() != nil && !errors.Is(context.Cause(ctx), errNexthopTimeout) {
-		return ctx.Err()
-	}
-
-	if isTimeout(readErr) {
-		return nil
-	}
-
-	return fmt.Errorf("read an ICMP reply: %w", readErr)
 }

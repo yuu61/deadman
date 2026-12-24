@@ -40,9 +40,6 @@ import (
 // learned: it did not answer ARP or NDP, so the forced path is down at its first hop.
 var errGatewayUnresolved = errors.New("nexthop: gateway did not answer neighbor resolution")
 
-// errNexthopTimeout distinguishes the probe's own deadline from caller cancellation.
-var errNexthopTimeout = errors.New("nexthop: probe deadline exceeded")
-
 // linkTransport is the OS-specific half of next-hop forcing. The Linux AF_PACKET
 // implementation lives in nexthop_transport_linux.go; nexthop_transport_other.go has
 // none, so newLinkTransport fails there. Receiving replies is not here: it is the
@@ -222,9 +219,8 @@ func (p *nexthopPinger) sendForced(ctx context.Context, fam echoFamily, dst net.
 	}
 
 	// The reply wait starts here, after both lookups, so their time is not taken from it;
-	// what runs before the send (socket setup) takes microseconds. Its own timeout carries
-	// a cause, which tells the target's silence from the caller's deadline.
-	ctx, cancel := context.WithTimeoutCause(ctx, icmpTimeout, errNexthopTimeout)
+	// what runs before the send (socket setup) takes microseconds.
+	ctx, cancel := startReplyWait(ctx)
 	defer cancel()
 
 	deadline := probeDeadline(ctx)
