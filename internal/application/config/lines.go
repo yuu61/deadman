@@ -3,8 +3,8 @@ package config
 import "github.com/yuu61/deadman/internal/domain/probe"
 
 // Line is one line of the target list, in config order: a blank, a separator, a column
-// boundary, a target line whose attributes describe a probe, or one whose attributes
-// describe none. Each kind carries only what it has.
+// boundary, a target line that describes a probe, or one that describes none. Each kind
+// carries only what it has.
 //
 //sumtype:decl
 type Line interface{ line() }
@@ -31,9 +31,9 @@ type Target struct {
 	Params probe.Params
 }
 
-// Malformed is a target line whose attributes describe no probe — an unknown probe=, an
-// attribute its method does not take, a repeated or empty attribute, a value of the
-// wrong syntax. Problem says which.
+// Malformed is a target line that describes no probe: an attribute where the address goes,
+// an unknown probe=, an attribute its method does not take, a repeated or empty attribute,
+// a value of the wrong syntax. Problem says which.
 type Malformed struct {
 	Name    string
 	Addr    string

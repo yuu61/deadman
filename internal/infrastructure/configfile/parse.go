@@ -234,6 +234,16 @@ func addrOf(fields []string) string {
 // dropped there.
 func parseTarget(fields []string) (config.Line, []string) {
 	name, addr := fields[0], addrOf(fields)
+
+	// No address or host name holds a "=", so this is an attribute of a line whose address
+	// was left out. Taken as the address, it would be looked up as a host name. The problem
+	// names the attribute alone, since its value may be a password.
+	if key, _, attribute := strings.Cut(addr, "="); attribute {
+		return config.Malformed{Name: name, Addr: addr, Problem: fmt.Sprintf(
+			"address is missing: found attribute %q where the address goes", key,
+		)}, nil
+	}
+
 	attrs, dropped, problem := parseAttributes(fields[min(2, len(fields)):])
 
 	params, err := parseProbe(attrs)

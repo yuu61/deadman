@@ -3,6 +3,7 @@ package configfile
 import (
 	"math"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -315,6 +316,44 @@ func TestParseConfigDroppedTokens(t *testing.T) {
 
 	if len(clean.Notes) != 0 {
 		t.Errorf("clean line Dropped = %v, want empty", clean.Notes)
+	}
+}
+
+// An attribute in the address slot means the address was left out. The line is refused with
+// what was written there, whatever its other attributes and however it is quoted, rather
+// than probing a host of that name.
+func TestParseConfigAttributeInAddressSlot(t *testing.T) {
+	for _, attr := range []string{"probe=quic", "size=64", "probe=", "=x", "mystery=1", `"a b=c"`} {
+		for _, rest := range []string{"", " size=64", " port=443", " 192.0.2.1", " key="} {
+			cfg, err := Parse(strings.NewReader("h " + attr + rest + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			addr := strings.Trim(attr, `"`)
+			key, _, _ := strings.Cut(addr, "=")
+
+			want := config.Malformed{
+				Name: "h", Addr: addr,
+				Problem: "address is missing: found attribute " + strconv.Quote(key) +
+					" where the address goes",
+			}
+			if got := malformed(t, cfg, 0); got != want {
+				t.Errorf("%s%s = %+v, want %+v", attr, rest, got, want)
+			}
+		}
+	}
+
+	// A separator's label may hold one, and no spelling of an address does.
+	cfg, err := Parse(strings.NewReader("--- a=b c=d\nh fe80::1%eth0\nh example.com size=64\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Lines[0] != (config.Separator{Label: "a=b c=d"}) ||
+		target(t, cfg, 1).Addr != "fe80::1%eth0" ||
+		target(t, cfg, 2).Addr != "example.com" {
+		t.Errorf("lines = %+v, want a separator and two targets", cfg.Lines)
 	}
 }
 

@@ -22,7 +22,9 @@ func TestCheckReportsPhysicalLines(t *testing.T) {
 		"glyph \"ascii\r\n" +
 		"--- \"label\r\n" +
 		"valid example.com probe=quic\r\n" +
-		"\"#blank\"\r\n\"\"#blank\r\n"
+		"\"#blank\"\r\n\"\"#blank\r\n" +
+		"h3 probe=quic\r\n" +
+		"web probe=tcp port=443\r\n"
 	want := []struct {
 		line int
 		text string
@@ -36,6 +38,8 @@ func TestCheckReportsPhysicalLines(t *testing.T) {
 		{9, "unterminated"},
 		{11, "address is required"},
 		{12, "address is required"},
+		{13, `address is missing: found attribute "probe"`},
+		{14, `address is missing: found attribute "probe"`},
 	}
 
 	got, err := Check(strings.NewReader(input), acceptSetting)
