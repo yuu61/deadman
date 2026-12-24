@@ -66,7 +66,11 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 	}
 
 	// The reply wait starts after the lookup, so the lookup's time is not taken from it.
-	// What runs from here to the send (socket setup) takes microseconds.
+	// What runs from here to the send (socket setup) takes microseconds. Its own timeout
+	// carries a cause, which tells the target's silence from the caller's deadline.
+	ctx, cancel := context.WithTimeoutCause(ctx, icmpTimeout, errReplyTimeout)
+	defer cancel()
+
 	deadline := probeDeadline(ctx)
 	if ctx.Err() != nil || time.Until(deadline) <= 0 {
 		return probe.UnavailableResult()
@@ -112,9 +116,8 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 		return probe.UnavailableResult()
 	}
 
-	// A ctx cancellation collapses the deadline so a parked send/recv unblocks at once,
-	// honoring the ctx Send is given (matching pro-bing's RunWithContext; deadman's TUI
-	// passes context.Background(), but a cancellable ctx is now respected).
+	// A ctx cancellation (the session cancels a generation's probes when it is retired)
+	// collapses the deadline, so a parked send or recv returns at once.
 	stopCancel := interruptOnDone(ctx, conn.f.SetDeadline)
 	defer stopCancel()
 
@@ -123,7 +126,7 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 		return probe.UnavailableResult()
 	}
 
-	return pr.recv(conn.rc, ip, tSend)
+	return pr.recv(ctx, conn.rc, ip, tSend)
 }
 
 // resolve turns the destination into an IP plus an IPv6 zone (scope) index. An address
@@ -378,19 +381,21 @@ func (pr icmpProbe) build() ([]byte, error) {
 	return wire, nil
 }
 
-// recv waits for this probe's echo reply: a reply is a success, the read deadline passing
-// without one is the target's loss, and any other failure observed nothing.
-func (pr icmpProbe) recv(rc syscall.RawConn, peer net.IP, tSend time.Time) probe.Result {
+// recv waits for this probe's echo reply: a reply is a success, the probe's own reply
+// deadline passing without one is the target's loss, and any other end of the wait — the
+// caller's cancellation or deadline, a socket failure — observed nothing.
+func (pr icmpProbe) recv(
+	ctx context.Context,
+	rc syscall.RawConn,
+	peer net.IP,
+	tSend time.Time,
+) probe.Result {
 	rtt, err := pr.awaitReply(rc, peer, tSend)
-
-	switch {
-	case err == nil:
-		return probe.SuccessResult(rtt)
-	case errors.Is(err, os.ErrDeadlineExceeded):
-		return probe.FailedResult()
-	default:
-		return probe.UnavailableResult()
+	if err != nil {
+		return unansweredResult(ctx, err)
 	}
+
+	return probe.SuccessResult(rtt)
 }
 
 // awaitReply reads through the runtime poller until this probe's echo reply arrives, and

@@ -3,7 +3,6 @@ package prober
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"time"
@@ -178,11 +177,7 @@ func (p *icmpPinger) receiveNativeEcho(
 	for {
 		n, from, err := conn.ReadFrom(buffer)
 		if err != nil {
-			if isTimeout(err) && !errors.Is(ctx.Err(), context.Canceled) {
-				return probe.FailedResult()
-			}
-
-			return probe.UnavailableResult()
+			return unansweredResult(ctx, err)
 		}
 
 		if nativeEchoReply(buffer[:n], from, peer, id, payload, p.privileged, kind) {

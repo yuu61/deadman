@@ -154,7 +154,7 @@ func TestEchoWaitDistinguishesProbeAndCallerDeadlines(t *testing.T) {
 		cause error
 		want  error
 	}{
-		{"probe", errNexthopTimeout, nil},
+		{"probe", errReplyTimeout, nil},
 		{"caller", context.DeadlineExceeded, context.DeadlineExceeded},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -162,7 +162,7 @@ func TestEchoWaitDistinguishesProbeAndCallerDeadlines(t *testing.T) {
 				w := replyTestWaiter(t)
 				deadline := time.Now().Add(time.Millisecond)
 				parent, cancelParent := context.WithDeadlineCause(t.Context(), deadline, tt.cause)
-				ctx, cancel := context.WithTimeoutCause(parent, icmpTimeout, errNexthopTimeout)
+				ctx, cancel := context.WithTimeoutCause(parent, icmpTimeout, errReplyTimeout)
 
 				_, ok, err := w.wait(ctx, unansweredEcho(), deadline)
 

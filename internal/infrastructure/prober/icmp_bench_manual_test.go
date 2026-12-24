@@ -103,30 +103,47 @@ func TestICMPSourceEgress(t *testing.T) {
 	}
 }
 
-// TestICMPContextCancel verifies a ctx cancellation interrupts the recv wait: a probe to
-// an unreachable TEST-NET address must return shortly after cancel, not at the ~1s timeout.
+// TestICMPCallerEndsTheWait verifies that the caller's cancellation and deadline interrupt
+// the reply wait: a probe to an unreachable TEST-NET address must return shortly after
+// either, not at the ~1s timeout, and as a probe that observed nothing rather than a loss.
 //
-//	go test -tags manual -run TestICMPContextCancel -v ./internal/infrastructure/prober
-func TestICMPContextCancel(t *testing.T) {
-	p, err := New(compiled(t, probe.Spec{Addr: "192.0.2.1"}), "row#1") // TEST-NET-1: never replies.
-	if err != nil {
-		t.Fatal(err)
-	}
+//	go test -tags manual -run TestICMPCallerEndsTheWait -v ./internal/infrastructure/prober
+func TestICMPCallerEndsTheWait(t *testing.T) {
+	const wait = 100 * time.Millisecond
 
-	ctx, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(100*time.Millisecond, cancel)
+	for name, end := range map[string]func(context.Context) (context.Context, context.CancelFunc){
+		"cancel": func(ctx context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(ctx)
+			time.AfterFunc(wait, cancel)
 
-	start := time.Now()
-	res := p.Send(ctx)
-	elapsed := time.Since(start)
+			return ctx, cancel
+		},
+		"deadline": func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(ctx, wait)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// TEST-NET-1 never replies.
+			p, err := New(compiled(t, probe.Spec{Addr: "192.0.2.1"}), "row#1")
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	t.Logf("canceled probe returned after %v (success=%v)", elapsed, res.IsSuccess())
+			ctx, cancel := end(t.Context())
+			defer cancel()
 
-	if res.IsSuccess() {
-		t.Fatal("probe to TEST-NET-1 must not succeed")
-	}
+			start := time.Now()
+			res := p.Send(ctx)
+			elapsed := time.Since(start)
 
-	if elapsed > 500*time.Millisecond {
-		t.Fatalf("ctx cancel was not honored: returned after %v, want ~100ms", elapsed)
+			if elapsed < wait/2 {
+				t.Skipf("the echo could not be sent here: %+v after %v", res, elapsed)
+			}
+
+			if res.Code != probe.Unavailable || elapsed > 500*time.Millisecond {
+				t.Fatalf("result %+v after %v, want code %v after ~%v",
+					res, elapsed, probe.Unavailable, wait)
+			}
+		})
 	}
 }
