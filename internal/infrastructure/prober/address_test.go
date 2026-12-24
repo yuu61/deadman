@@ -167,7 +167,10 @@ func TestResolveProbeAddressFamilyAndFirstAnswer(t *testing.T) {
 				netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.2"),
 				netip.MustParseAddr("::1"), netip.MustParseAddr("::2"),
 			}, nil)
-			dest := compiled(t, probe.Spec{Addr: "monitor.example.invalid."}).Destination()
+			dest := compiled(
+				t,
+				probe.Spec{Addr: "monitor.example.invalid.", Params: probe.Direct{}},
+			).Destination()
 
 			got, err := resolveProbeAddress(t.Context(), dest, "443", c.network)
 			if err != nil || got != c.want {

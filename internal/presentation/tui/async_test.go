@@ -67,9 +67,9 @@ func runRoundAndMeasureSpread(t *testing.T, async bool) time.Duration {
 			return sleepPinger{d: probeDelay, record: record}, nil
 		},
 		LoadConfig: sourceOf([]config.Line{
-			config.Target{Name: "a", Addr: "1.2.3.4"},
-			config.Target{Name: "b", Addr: "1.2.3.4"},
-			config.Target{Name: "c", Addr: "1.2.3.4"},
+			config.Target{Name: "a", Addr: "1.2.3.4", Params: probe.Direct{}},
+			config.Target{Name: "b", Addr: "1.2.3.4", Params: probe.Direct{}},
+			config.Target{Name: "c", Addr: "1.2.3.4", Params: probe.Direct{}},
 		}, o).load,
 		Host: stubHost{},
 	})

@@ -46,7 +46,10 @@ func TestBSDPortableJumboLoopback(t *testing.T) {
 		for _, privileged := range []bool{false, true} {
 			t.Run(address+"/raw="+strconv.FormatBool(privileged), func(t *testing.T) {
 				p := &icmpPinger{
-					dest:       compiled(t, probe.Spec{Addr: address}).Destination(),
+					dest: compiled(
+						t,
+						probe.Spec{Addr: address, Params: probe.Direct{}},
+					).Destination(),
 					privileged: privileged,
 					echo:       probe.EchoOptions{Size: probe.PayloadBytes(8972)},
 				}

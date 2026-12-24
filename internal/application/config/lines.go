@@ -23,7 +23,8 @@ type Separator struct {
 }
 
 // Target is a target line and the probe its attributes describe: the parameters of the
-// method probe= names, whose type is the method. No parameters is a direct probe.
+// method probe= names, whose type is the method (direct without probe=). Params is never
+// nil.
 type Target struct {
 	Name   string
 	Addr   string
