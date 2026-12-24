@@ -109,9 +109,11 @@ type logLine struct {
 }
 
 // recordingLog is a ResultLog that keeps every line it is given, or drops each while full.
+// err is the storage failure it says it is in.
 type recordingLog struct {
 	lines []logLine
 	full  bool
+	err   error
 }
 
 func (l *recordingLog) Log(target monitor.Reading, now time.Time) bool {
@@ -135,6 +137,8 @@ func (l *recordingLog) Log(target monitor.Reading, now time.Time) bool {
 
 	return true
 }
+
+func (l *recordingLog) Err() error { return l.err }
 
 // Open reads the config through the port and hands its display directives and every
 // warning to the frontend; a read error starts no session at all.
@@ -209,8 +213,7 @@ func TestBadTargetIsStaticRejectedRow(t *testing.T) {
 		t.Fatalf("rows=%+v lines=%+v, want lines %+v", rows, lines, want)
 	}
 
-	if failed, ok := onlyWarning[TargetBuildFailed](loaded.Warnings); !ok ||
-		failed.Reason != errUnbuildable.Error() {
+	if !slices.Equal(loaded.Warnings, []Diagnostic{BuildFailures{Count: 1}}) {
 		t.Fatalf("warnings=%+v", loaded.Warnings)
 	}
 }
@@ -258,7 +261,7 @@ func TestRejectedDuplicateDoesNotConsumeID(t *testing.T) {
 		)
 	}
 
-	s.record(row, probe.SuccessResult(9), time.Now())
+	s.record(entry{target: row}, probe.SuccessResult(9), time.Now())
 
 	if assigned[0] != assigned[1] || assigned[0] != assigned[2] || log.lines[0].id != assigned[2] {
 		t.Fatalf(
@@ -286,17 +289,18 @@ func TestMalformedLineDoesNotReachPingerFactory(t *testing.T) {
 		Name: "typo", Addr: "192.0.2.1", Problem: `unknown probe="pign"`,
 	}))
 
-	want := TargetBuildFailed{
+	want := []Line{Rejected{
 		Name:   "typo",
 		Addr:   "192.0.2.1",
 		Reason: `invalid configuration: unknown probe="pign"`,
-	}
-	if built != 0 || len(rows) != 0 || len(rejectedLines(lines)) != 1 ||
-		!slices.Equal(loaded.Warnings, []Diagnostic{want}) {
+	}}
+	if built != 0 || len(rows) != 0 || !slices.Equal(lines, want) ||
+		!slices.Equal(loaded.Warnings, []Diagnostic{BuildFailures{Count: 1}}) {
 		t.Fatalf(
-			"a malformed line reached an adapter or lost its warning: built=%d rows=%+v warnings=%+v",
+			"a malformed line reached an adapter or lost its warning: built=%d rows=%+v lines=%+v warnings=%+v",
 			built,
 			rows,
+			lines,
 			loaded.Warnings,
 		)
 	}
@@ -447,8 +451,8 @@ func TestRecordFoldsAndLogs(t *testing.T) {
 	tg := monitor.NewTarget("host#1", "host", "8.8.8.8")
 	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 
-	s.record(tg, probe.SuccessResult(4), now)
-	s.record(tg, probe.FailedResult(), now)
+	s.record(entry{target: tg}, probe.SuccessResult(4), now)
+	s.record(entry{target: tg}, probe.FailedResult(), now)
 
 	if tg.Snapshot().Snt != 2 || tg.Snapshot().Loss != 1 {
 		t.Fatalf(
@@ -492,7 +496,7 @@ func TestRecordWithoutLog(t *testing.T) {
 
 	tg := monitor.NewTarget("host#1", "host", "8.8.8.8")
 
-	s.record(tg, probe.SuccessResult(4), time.Now())
+	s.record(entry{target: tg}, probe.SuccessResult(4), time.Now())
 
 	if tg.Snapshot().Snt != 1 {
 		t.Errorf("Snt = %d, want 1", tg.Snapshot().Snt)
@@ -590,7 +594,7 @@ func TestReloadDuplicateRowsKeepIndependentHistories(t *testing.T) {
 		t.Fatalf("retained old adapter: RTT=%v", res.RTT)
 	}
 
-	s.record(rows[0].target, res, time.Now())
+	s.record(rows[0], res, time.Now())
 
 	if rows[0].target.Snapshot().Snt != 3 || rows[1].target.Snapshot().Snt != 2 {
 		t.Fatal("recording one row changed another")

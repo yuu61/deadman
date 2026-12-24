@@ -10,7 +10,6 @@ package monitoring
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/domain/monitor"
@@ -90,19 +89,33 @@ func (s *Service) reread(ctx context.Context) (rereadConfig, error) {
 // Statistics carried over from live targets are the session's job, so building never
 // reads the targets being monitored.
 func (s *Service) build(cfg config.Config) ([]entry, []Line, Loaded) {
-	rows, lines, loaded := s.buildRows(cfg)
-	warns := append(noteWarnings(cfg.Notes), probeWarnings(probeTargets(rows), s.ports.Host)...)
-	loaded.Warnings = append(warns, loaded.Warnings...)
-	loaded.Display = cfg.Display
+	rows, lines := s.buildRows(cfg)
 
-	return rows, lines, loaded
+	warns := append(noteWarnings(cfg.Notes), probeWarnings(probeTargets(rows), s.ports.Host)...)
+	if n := countRejected(lines); n > 0 {
+		warns = append(warns, BuildFailures{Count: n})
+	}
+
+	return rows, lines, Loaded{Display: cfg.Display, Warnings: warns}
+}
+
+// countRejected counts the lines that could not be built.
+func countRejected(lines []Line) int {
+	n := 0
+
+	for _, line := range lines {
+		if _, ok := line.(Rejected); ok {
+			n++
+		}
+	}
+
+	return n
 }
 
 // buildRows separates executable targets, rejected rows and static display lines.
-func (s *Service) buildRows(cfg config.Config) ([]entry, []Line, Loaded) {
+func (s *Service) buildRows(cfg config.Config) ([]entry, []Line) {
 	rows := make([]entry, 0, len(cfg.Lines))
 	table := make([]Line, 0, len(cfg.Lines))
-	loaded := Loaded{}
 
 	var ids monitor.Numbering
 
@@ -119,16 +132,16 @@ func (s *Service) buildRows(cfg config.Config) ([]entry, []Line, Loaded) {
 
 			table = append(table, Separator{Label: value.Label})
 		case config.Malformed:
-			loaded.reject(
-				&table,
-				value.Name,
-				value.Addr,
-				fmt.Errorf("invalid configuration: %s", value.Problem),
-			)
+			table = append(table, Rejected{
+				Name: value.Name, Addr: value.Addr,
+				Reason: "invalid configuration: " + value.Problem,
+			})
 		case config.Target:
 			row, err := s.buildRow(value, &ids)
 			if err != nil {
-				loaded.reject(&table, value.Name, value.Addr, err)
+				table = append(table, Rejected{
+					Name: value.Name, Addr: value.Addr, Reason: err.Error(),
+				})
 
 				continue
 			}
@@ -141,7 +154,7 @@ func (s *Service) buildRows(cfg config.Config) ([]entry, []Line, Loaded) {
 		}
 	}
 
-	return rows, table, loaded
+	return rows, table
 }
 
 // withSeparatorGap ensures a gap without adding one at the beginning or
@@ -159,12 +172,6 @@ func withSeparatorGap(table []Line) []Line {
 	}
 
 	return table
-}
-
-// reject records a target line that could not be built: its line, and its diagnostic.
-func (l *Loaded) reject(lines *[]Line, name, addr string, err error) {
-	l.Warnings = append(l.Warnings, TargetBuildFailed{Name: name, Addr: addr, Reason: err.Error()})
-	*lines = append(*lines, Rejected{Name: name, Addr: addr, Reason: err.Error()})
 }
 
 // buildRow compiles one target line, numbers its row among the table's rows (ids) and

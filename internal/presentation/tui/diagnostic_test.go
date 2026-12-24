@@ -54,16 +54,15 @@ func TestICMPRemediesMatchPlatformAndCapability(t *testing.T) {
 
 func TestDiagnosticDetailsAndOrder(t *testing.T) {
 	lines := diagnosticLines([]monitoring.Diagnostic{
-		monitoring.TargetBuildFailed{Name: "bad", Addr: "192.0.2.1", Reason: "missing community"},
 		monitoring.StrictRPFilter{},
 		monitoring.SNMPDeprecated{Targets: []string{"agent-a", "agent-b"}},
-		monitoring.TargetBuildFailed{Name: "worse", Addr: "192.0.2.2", Reason: "no relay"},
+		monitoring.BuildFailures{Count: 2},
 	})
 	if len(lines) != 3 ||
-		!strings.HasPrefix(lines[0], "2 targets could not be built") ||
-		!strings.HasPrefix(lines[1], "rp_filter is strict") ||
-		!strings.HasPrefix(lines[2], "probe=snmp is deprecated") ||
-		!strings.HasSuffix(lines[2], ": agent-a, agent-b") {
+		!strings.HasPrefix(lines[0], "rp_filter is strict") ||
+		!strings.HasPrefix(lines[1], "probe=snmp is deprecated") ||
+		!strings.HasSuffix(lines[1], ": agent-a, agent-b") ||
+		!strings.HasPrefix(lines[2], "2 targets could not be built") {
 		t.Fatalf("diagnostic details or order lost: %q", lines)
 	}
 }
@@ -75,7 +74,7 @@ func TestHeaderTextHasNoAmbiguousWidth(t *testing.T) {
 	lines := diagnosticLines([]monitoring.Diagnostic{
 		monitoring.UnterminatedQuote{Name: "a"},
 		monitoring.DroppedTokens{Name: "a", Addr: "192.0.2.1", Tokens: []string{"x"}},
-		monitoring.TargetBuildFailed{Name: "a", Addr: "192.0.2.1", Reason: "r"},
+		monitoring.BuildFailures{Count: 2},
 		monitoring.DirectICMPUnavailable{Platform: probe.OSLinux},
 		monitoring.NexthopICMPUnavailable{Platform: probe.OSLinux},
 		monitoring.StrictRPFilter{},

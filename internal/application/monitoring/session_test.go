@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -670,29 +671,69 @@ func TestSessionReportsDroppedLogLines(t *testing.T) {
 	})
 	s, _ := openSession(t, svc, true)
 
-	result := func() Transition {
-		return s.Update(
+	result := func() Recorded {
+		out := s.Update(
 			probeResult{index: 0, generation: s.gen.id, result: probe.SuccessResult(5)},
 			time.Now(),
 		)
+		if out.Recorded == nil {
+			t.Fatal("a result of the live generation was not recorded")
+		}
+
+		return *out.Recorded
 	}
 
-	if out := result(); out.LogDropped != 0 {
-		t.Fatalf("logged result reported %d dropped lines", out.LogDropped)
+	if got := result(); got.LogDropped != 0 {
+		t.Fatalf("logged result reported %d dropped lines", got.LogDropped)
 	}
 
 	log.full = true
 
 	for want := 1; want <= 2; want++ {
-		if out := result(); out.Recorded == nil || out.LogDropped != want {
-			t.Fatalf("dropped line %d reported LogDropped=%d (recorded=%v)",
-				want, out.LogDropped, out.Recorded != nil)
+		if got := result(); got.LogDropped != want {
+			t.Fatalf("dropped line %d reported LogDropped=%d", want, got.LogDropped)
 		}
 	}
 
 	log.full = false
 
-	if out := result(); out.LogDropped != 0 {
-		t.Fatalf("logged result after drops reported %d", out.LogDropped)
+	if got := result(); got.LogDropped != 0 {
+		t.Fatalf("logged result after drops reported %d", got.LogDropped)
+	}
+}
+
+// Each recorded result carries the log's storage failure of the moment, and none once the
+// log writes again; without a log there is none to carry.
+func TestSessionReportsLogFailureWithEachResult(t *testing.T) {
+	failure := errors.New("disk full")
+
+	for name, log := range map[string]*recordingLog{"log": {}, "no log": nil} {
+		t.Run(name, func(t *testing.T) {
+			ports := Ports{
+				NewPinger: fakePingers(nil),
+				LoadConfig: source(
+					config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
+				).load,
+				Host: capable,
+			}
+			if log != nil {
+				ports.Log = log
+			}
+
+			s, _ := openSession(t, NewService(ports), true)
+
+			for _, want := range []error{nil, failure, failure, nil} {
+				if log == nil {
+					want = nil
+				} else {
+					log.err = want
+				}
+
+				out := s.Update(probeResult{result: probe.SuccessResult(5)}, time.Now())
+				if out.Recorded == nil || !errors.Is(out.Recorded.LogError, want) {
+					t.Fatalf("recorded = %+v, want it with the failure %v", out.Recorded, want)
+				}
+			}
+		})
 	}
 }

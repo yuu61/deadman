@@ -73,7 +73,7 @@ func runRoundAndMeasureSpread(t *testing.T, async bool) time.Duration {
 		}, o).load,
 		Host: stubHost{},
 	})
-	m := openModel(t, svc, o)
+	m := idleModel(t, svc, o)
 
 	// Headless: no renderer, and an input that never returns so the program does
 	// not quit on EOF. We kill it once all three probes have started.
