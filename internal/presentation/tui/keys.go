@@ -17,7 +17,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 		return m.refreshActiveRows(), nil
 	case "R":
-		return m, taskCommand(m.session.Reload())
+		return m, m.inbox.command(m.session.Reload())
 	}
 
 	return m.handleViewKey(msg), nil

@@ -52,14 +52,28 @@ type Stats struct {
 // through Consume and Refresh; Snapshot returns detached read data. How the row is
 // probed is not the entity's concern: the Plan it was built from lives beside it.
 type Target struct {
-	id       string
-	name     string
-	addr     string
+	tally
+
+	id   string
+	name string
+	addr string
+}
+
+// tally is all a target has gathered from its probe results, which Refresh clears and
+// Carry continues as a whole.
+type tally struct {
 	stats    Stats          // running statistics.
 	history  []probe.Result // ring of raw probe results; len == historyCap once seeded.
 	histNext int            // ring index where the next result will be written.
 	histLen  int            // number of valid results retained, capped at historyCap.
 	prevRTT  float64        // the last successful RTT, for jitter.
+}
+
+// clone returns a copy that shares no storage with t.
+func (t tally) clone() tally {
+	t.history = slices.Clone(t.history)
+
+	return t
 }
 
 // Snapshot is a detached, read-only view of a target: its identity, name, address,
@@ -184,13 +198,7 @@ func (t *Target) Consume(res probe.Result) Reading {
 }
 
 // Refresh resets all statistics and history (the 'r' key).
-func (t *Target) Refresh() {
-	t.stats = Stats{}
-	t.history = nil
-	t.histNext = 0
-	t.histLen = 0
-	t.prevRTT = 0
-}
+func (t *Target) Refresh() { t.tally = tally{} }
 
 // foldSuccessRTT folds a successful probe's RTT into the running min/max and the
 // RFC 3550 smoothed jitter. It assumes t.stats.Snt is already incremented, so Snt-Loss

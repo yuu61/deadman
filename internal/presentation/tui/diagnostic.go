@@ -8,37 +8,19 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-// diagnosticLines words the application's diagnostics as header lines. Remedies get their own line so they
-// remain visible when the terminal clips long lines. A config has one build failure per
-// bad line, so they share one line, where the first of them was: each rejected row shows
-// its own reason in its RESULT column.
+// diagnosticLines words the application's diagnostics as header lines. Remedies get their
+// own line so they remain visible when the terminal clips long lines.
 func diagnosticLines(diagnostics []monitoring.Diagnostic) []string {
 	lines := make([]string, 0, len(diagnostics))
-	failed, at := 0, 0
-
 	for _, d := range diagnostics {
-		if _, ok := d.(monitoring.TargetBuildFailed); ok {
-			if failed == 0 {
-				at = len(lines)
-				lines = append(lines, "")
-			}
-
-			failed++
-
-			continue
-		}
-
 		lines = append(lines, formatDiagnostic(d)...)
-	}
-
-	if failed > 0 {
-		lines[at] = buildFailedLine(failed)
 	}
 
 	return lines
 }
 
-// buildFailedLine words n targets that could not be built.
+// buildFailedLine words n targets that could not be built. Each shows its own reason in its
+// RESULT column, so they share one line here.
 func buildFailedLine(n int) string {
 	what := "1 target"
 	if n != 1 {
@@ -96,8 +78,8 @@ func formatDiagnostic(d monitoring.Diagnostic) []string {
 		)}
 	case monitoring.ProbeWarning:
 		return probeWarningLines(d)
-	case monitoring.TargetBuildFailed:
-		return []string{buildFailedLine(1)}
+	case monitoring.BuildFailures:
+		return []string{buildFailedLine(d.Count)}
 	default:
 		return []string{"unknown monitoring diagnostic"}
 	}

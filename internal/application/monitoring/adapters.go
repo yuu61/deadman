@@ -3,22 +3,18 @@ package monitoring
 import (
 	"context"
 	"sync"
+
+	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
 // The lifetime of the adapters the rows hold. An adapter holding resources is released
 // exactly once: when its generation ends, or when the reload that built it is discarded
 // before the session takes its rows.
 
-// pingerCloser is an optional lifecycle port for adapters retaining resources
-// between probes. Close must be idempotent and safe alongside a canceled Send and release
-// idle resources. An adapter is closed once it is no longer needed: by its generation's
-// cancellation when it was monitored, or when its reload is discarded when it never was.
-type pingerCloser interface{ Close() }
-
 // closeAdapters closes every row's adapter that holds resources.
 func closeAdapters(rows []entry) {
 	for _, row := range rows {
-		if closer, ok := row.pinger.(pingerCloser); ok {
+		if closer, ok := row.pinger.(probe.Closer); ok {
 			closer.Close()
 		}
 	}

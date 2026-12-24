@@ -54,8 +54,9 @@ func TestNewServiceWiresRealAdapters(t *testing.T) {
 	rows := monitoredRows(session.Table())
 
 	table := session.Table()
-	if _, ok := table[0].(monitoring.Rejected); len(rows) != 0 || len(table) != 1 ||
-		!ok {
+
+	rejected, ok := table[0].(monitoring.Rejected)
+	if !ok || len(rows) != 0 || len(table) != 1 {
 		t.Fatalf(
 			"an unbuildable target should become a rejected line, got %+v / %+v",
 			rows,
@@ -63,8 +64,13 @@ func TestNewServiceWiresRealAdapters(t *testing.T) {
 		)
 	}
 
-	if w := loaded.Warnings; len(w) != 1 || !strings.Contains(buildReason(w[0]), "community") {
-		t.Errorf("want the snmp mode's reason (community) in one warning, got %v", w)
+	if !strings.Contains(rejected.Reason, "community") {
+		t.Errorf("reason = %q, want the snmp mode's (community)", rejected.Reason)
+	}
+
+	if want := (monitoring.BuildFailures{Count: 1}); len(loaded.Warnings) != 1 ||
+		loaded.Warnings[0] != want {
+		t.Errorf("warnings = %+v, want only %+v", loaded.Warnings, want)
 	}
 
 	// An ssh-relay target: built without opening any socket, whatever the runner's privilege.
@@ -381,16 +387,6 @@ func TestZonedSourceIsAnAddress(t *testing.T) {
 	if len(monitoredRows(session.Table())) != 1 {
 		t.Fatalf("zoned source address refused: %+v", session.Table())
 	}
-}
-
-// buildReason is the reason a TargetBuildFailed diagnostic gives; "" for another kind.
-func buildReason(d monitoring.Diagnostic) string {
-	failed, ok := d.(monitoring.TargetBuildFailed)
-	if !ok {
-		return ""
-	}
-
-	return failed.Reason
 }
 
 // An IPv4-mapped target is both probed and displayed as its canonical IPv4 address.

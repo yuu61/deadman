@@ -27,21 +27,20 @@ type Transition struct {
 	Reload         ReloadOutcome // how the latest reload request finished, if it did.
 	RoundStarted   bool          // a new pass over the targets began.
 	RoundCompleted bool          // every probe of the current pass has reported.
-	// LogDropped is how many result lines the log has dropped over the session, reported
-	// when the Recorded result was one of them; 0 when it was logged (or not logging).
-	LogDropped int
-	// LogError is the storage failure a background log writer is in now (ResultLogStatus),
-	// reported with each Recorded result: nil there means the log writes again, or that it
-	// reports no status.
-	LogError error
 }
 
-// Recorded is a row a probe result just changed: its position in Table, and the detached
-// reading the result left it at. A frontend holding the row's snapshot follows it by
-// monitor.Snapshot.Advance.
+// Recorded is a row a probe result just changed: its position in Table, the detached
+// reading the result left it at, and how the log fared with it. A frontend holding the
+// row's snapshot follows it by monitor.Snapshot.Advance.
 type Recorded struct {
 	Index   int // position in Session.Table(), including separators and rejected lines.
 	Reading monitor.Reading
+	// LogDropped is how many result lines the log has dropped over the session when this
+	// result was one of them; 0 when it was logged (or nothing logs).
+	LogDropped int
+	// LogError is the storage failure the log is in now; nil when it writes (again), or
+	// nothing logs.
+	LogError error
 }
 
 // ReloadOutcome is the result of the latest reload request: ReloadApplied or
