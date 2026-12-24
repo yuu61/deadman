@@ -27,17 +27,12 @@ var familyNetworks = map[probe.Family]string{
 
 func resolveNetwork(f probe.Family) string { return familyNetworks[f] }
 
-// New builds a pinger from a compiled plan, or refuses one that could never be sent: what
-// Check reports on every OS, and what this OS has no way to send (unsendableOn). row is the
-// ID of the row it probes for, stable across reloads and restarts and distinct among
-// duplicate rows; the snmp method names the agent's test entry by it.
+// New builds a pinger from a compiled plan, or refuses one this OS has no way to send
+// (unsendableOn). row is the ID of the row it probes for, stable across reloads and
+// restarts and distinct among duplicate rows; the snmp method names the agent's test entry
+// by it.
 func New(plan probe.Plan, row string) (probe.Pinger, error) {
-	err := Check(plan)
-	if err != nil {
-		return nil, err
-	}
-
-	err = unsendableOn(hostOS(), plan)
+	err := unsendableOn(hostOS(), plan)
 	if err != nil {
 		return nil, err
 	}
@@ -71,20 +66,6 @@ func newLocalPinger(dest probe.Destination, params probe.LocalParams) (probe.Pin
 	default:
 		return nil, fmt.Errorf("invalid local probe parameters: %T", p)
 	}
-}
-
-// Check reports the build errors New returns for plan that need no I/O and hold on every
-// OS: a value the relay's argv would carry as a bare operand that begins with '-'. --check
-// runs it after probe.Compile, so a line monitoring would refuse to build fails the check
-// too. What this OS cannot send stays New's alone: a configuration may be checked on
-// another host than the one that monitors with it.
-func Check(plan probe.Plan) error {
-	relay, ok := plan.Params().(probe.RelayParams)
-	if !ok {
-		return nil
-	}
-
-	return argvOperandError(plan.Destination(), relay)
 }
 
 func newRelayPinger(

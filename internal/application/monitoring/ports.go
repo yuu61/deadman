@@ -13,9 +13,8 @@ import (
 // row (see monitor.Snapshot.ID): stable across reloads and restarts and distinct among
 // duplicate rows, for an adapter that keeps state on a remote host to key it by. Compile
 // has already rejected every mistake decidable from the plan alone, so an error is one
-// only the execution technique knows (e.g. an option-like operand in a subprocess argv,
-// or a method this platform cannot send); the service keeps the target as a rejected
-// line and says why in a warning.
+// only the execution technique knows (a method this platform cannot send); the service
+// keeps the target as a rejected line and says why in a warning.
 type PingerFactory func(plan probe.Plan, row string) (probe.Pinger, error)
 
 // ConfigSource reads the monitored config. The composition root binds it to the config

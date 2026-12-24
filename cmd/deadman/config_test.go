@@ -129,8 +129,7 @@ func TestProcessConfigRejectsInvalidSettings(t *testing.T) {
 	}
 }
 
-// A line that compiles but that monitoring would refuse to build on any OS — an argv
-// operand starting with '-' — fails --check too, rather than only once monitoring starts.
+// An argv operand starting with '-' fails --check, rather than only once monitoring starts.
 func TestProcessConfigRejectsOptionLikeOperands(t *testing.T) {
 	input := "ok 192.0.2.1 probe=ssh relay=jump os=Linux\n" +
 		"ssh 192.0.2.1 probe=ssh relay=-oProxyCommand=x os=Linux\n" +

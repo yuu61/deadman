@@ -80,6 +80,11 @@ func (n Namespace) resolve(m Method, dest Destination) (Namespace, error) {
 		return Namespace{}, err
 	}
 
+	err = checkOperands(n.Name, dest.String())
+	if err != nil {
+		return Namespace{}, err
+	}
+
 	return n, nil
 }
 
