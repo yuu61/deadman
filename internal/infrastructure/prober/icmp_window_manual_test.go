@@ -26,7 +26,7 @@ func TestDirectReplyWaitStartsAfterLookup(t *testing.T) {
 
 	const lookup = 800 * time.Millisecond
 
-	for _, adapter := range []string{"native_icmp", "portable_icmp"} {
+	for _, adapter := range []string{"direct", "native_echo"} {
 		t.Run(adapter, func(t *testing.T) {
 			useProbeDNS(
 				t,
@@ -52,13 +52,13 @@ func TestDirectReplyWaitStartsAfterLookup(t *testing.T) {
 			}
 
 			send := p.Send
-			if adapter == "portable_icmp" {
+			if adapter == "native_echo" {
 				icmp, ok := p.(*icmpPinger)
 				if !ok {
 					t.Fatalf("unexpected adapter %T", p)
 				}
 
-				send = icmp.sendPortable
+				send = icmp.sendNativeEcho
 			}
 
 			start := time.Now()

@@ -3,8 +3,10 @@ package prober
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/icmp"
@@ -19,20 +21,30 @@ const (
 	ipv4IHLWordSize = 4
 )
 
-// echoReplyKind selects the address family for nativeEchoReply: the IP protocol number
-// passed to icmp.ParseMessage and the ICMP type a reply must carry.
-type echoReplyKind struct {
-	proto     int
-	replyType icmp.Type
+// echoKind is an address family's echo: the IP protocol number icmp.ParseMessage takes, and
+// the ICMP types of the request and of its reply.
+type echoKind struct {
+	proto       int
+	requestType icmp.Type
+	replyType   icmp.Type
 }
 
 var (
-	echoKindV4 = echoReplyKind{ianaProtocolICMP, ipv4.ICMPTypeEchoReply}
-	echoKindV6 = echoReplyKind{ianaProtocolICMPv6, ipv6.ICMPTypeEchoReply}
+	echoKindV4 = echoKind{ianaProtocolICMP, ipv4.ICMPTypeEcho, ipv4.ICMPTypeEchoReply}
+	echoKindV6 = echoKind{ianaProtocolICMPv6, ipv6.ICMPTypeEchoRequest, ipv6.ICMPTypeEchoReply}
 )
 
-// nativeEchoConn retains the underlying socket so its buffers can be grown before
-// it is wrapped by x/net. Its IPv4 reader also handles Darwin's IP_STRIPHDR behavior.
+func echoKindOf(ip net.IP) echoKind {
+	if ip.To4() != nil {
+		return echoKindV4
+	}
+
+	return echoKindV6
+}
+
+// nativeEchoConn is an ICMP socket of one family, v4 or v6, that sends out the interface
+// ifIndex (0 leaves the choice to the routes). Its IPv4 reader also handles Darwin's
+// IP_STRIPHDR behavior.
 type nativeEchoConn struct {
 	net.PacketConn
 
@@ -100,9 +112,19 @@ func (c *nativeEchoConn) WriteTo(data []byte, dest net.Addr) (int, error) {
 	return n, nil
 }
 
-// sendNativeEcho sends probes through sockets with payload-sized buffers. Linux uses its
-// kernel-timestamped Send.
-func (p *icmpPinger) sendNativeEcho(ctx context.Context, dest *net.IPAddr) probe.Result {
+// sendNativeEcho sends one echo on a socket of its own and times its reply in user space:
+// the direct probe of every OS but Linux, whose Send reads the kernel's receive timestamp
+// (icmp_linux.go). Linux builds it too, for the tests.
+func (p *icmpPinger) sendNativeEcho(ctx context.Context) probe.Result {
+	dest, err := p.resolveNativeEcho(ctx)
+	if err != nil {
+		return probe.UnavailableResult()
+	}
+
+	// The reply wait starts after the lookup, so the lookup's time is not taken from it.
+	ctx, cancel := startReplyWait(ctx)
+	defer cancel()
+
 	conn, err := p.listenNativeEcho(dest)
 	if err != nil {
 		return probe.UnavailableResult()
@@ -117,17 +139,9 @@ func (p *icmpPinger) sendNativeEcho(ctx context.Context, dest *net.IPAddr) probe
 	stop := interruptOnDone(ctx, conn.SetDeadline)
 	defer stop()
 
+	kind := echoKindOf(dest.IP)
 	id, payload := nextProbeID(), echoPayload(p.echo.Size.Bytes())
-	kind := echoKindV6
-
-	var echoType icmp.Type = ipv6.ICMPTypeEchoRequest
-
-	if dest.IP.To4() != nil {
-		kind = echoKindV4
-		echoType = ipv4.ICMPTypeEcho
-	}
-
-	message := icmp.Message{Type: echoType, Body: &icmp.Echo{ID: id, Seq: 1, Data: payload}}
+	message := icmp.Message{Type: kind.requestType, Body: &icmp.Echo{ID: id, Seq: 1, Data: payload}}
 
 	data, err := message.Marshal(nil)
 	if err != nil || ctx.Err() != nil {
@@ -141,14 +155,81 @@ func (p *icmpPinger) sendNativeEcho(ctx context.Context, dest *net.IPAddr) probe
 		target = &net.UDPAddr{IP: peer.IP, Zone: peer.Zone}
 	}
 
-	start := time.Now()
-
-	_, err = conn.WriteTo(data, target)
+	start, err := writeNativeEcho(ctx, conn, data, target)
 	if err != nil {
 		return probe.UnavailableResult()
 	}
 
 	return p.receiveNativeEcho(ctx, conn, peer.IP, id, payload, start, kind)
+}
+
+// resolveNativeEcho resolves a name within the caller's lifetime and its own resolveTimeout,
+// apart from the reply wait, and preserves a literal's zone.
+func (p *icmpPinger) resolveNativeEcho(ctx context.Context) (*net.IPAddr, error) {
+	err := ctx.Err()
+	if err != nil {
+		return nil, err
+	}
+
+	if a, ok := p.dest.IP(); ok {
+		return &net.IPAddr{IP: net.IP(a.AsSlice()), Zone: a.Zone()}, nil
+	}
+
+	name, _ := p.dest.Name()
+
+	ctx, cancel := context.WithTimeout(ctx, resolveTimeout)
+	defer cancel()
+
+	// The resolver's first address, as on Linux (icmp_linux.go) and in the other methods.
+	chosen, err := lookupFirst(ctx, p.network, name)
+	if err != nil {
+		return nil, err
+	}
+
+	return &net.IPAddr{IP: net.IP(chosen.AsSlice())}, nil
+}
+
+// nativeEchoInterface is the index of the interface source= names, 0 without one.
+func nativeEchoInterface(source probe.Source) (int, error) {
+	name, ok := source.Interface()
+	if !ok {
+		return 0, nil
+	}
+
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		return 0, fmt.Errorf("ICMP source interface: %w", err)
+	}
+
+	return iface.Index, nil
+}
+
+// sendRetryInterval spaces the retries of an echo that finds the output queue full.
+const sendRetryInterval = time.Millisecond
+
+// writeNativeEcho sends the echo and returns the instant of the successful send. A full
+// output queue (ENOBUFS) is transient congestion of this host, so it is retried until ctx
+// ends, as Linux's Send does.
+func writeNativeEcho(
+	ctx context.Context,
+	conn net.PacketConn,
+	data []byte,
+	target net.Addr,
+) (time.Time, error) {
+	for {
+		start := time.Now()
+
+		_, err := conn.WriteTo(data, target)
+		if !errors.Is(err, syscall.ENOBUFS) {
+			return start, err
+		}
+
+		select {
+		case <-ctx.Done():
+			return start, ctx.Err()
+		case <-time.After(sendRetryInterval):
+		}
+	}
 }
 
 func (p *icmpPinger) nativeEchoPeer(dest *net.IPAddr) net.IPAddr {
@@ -171,17 +252,19 @@ func (p *icmpPinger) receiveNativeEcho(
 	id int,
 	payload []byte,
 	start time.Time,
-	kind echoReplyKind,
+	kind echoKind,
 ) probe.Result {
 	buffer := make([]byte, echoReceiveSize(len(payload)))
 	for {
 		n, from, err := conn.ReadFrom(buffer)
+		received := time.Now()
+
 		if err != nil {
 			return unansweredResult(ctx, err)
 		}
 
 		if nativeEchoReply(buffer[:n], from, peer, id, payload, p.privileged, kind) {
-			return probe.SuccessResult(float64(time.Since(start).Microseconds()) / usPerMs)
+			return probe.SuccessResult(float64(received.Sub(start).Microseconds()) / usPerMs)
 		}
 	}
 }
@@ -193,7 +276,7 @@ func nativeEchoReply(
 	id int,
 	payload []byte,
 	privileged bool,
-	kind echoReplyKind,
+	kind echoKind,
 ) bool {
 	if !addrIP(from).Equal(peer) {
 		return false

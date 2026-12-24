@@ -37,28 +37,24 @@ var errAddrFamily = errors.New("ping: address family mismatch")
 
 // Send sends a native ICMP echo via a synchronous, kernel-timestamped probe.
 //
-// It replaces the portable pro-bing path (icmp_other.go) on Linux for one reason: RTT
-// accuracy. pro-bing receives the echo reply on a dedicated goroutine, hands the packet
-// to its run loop over a channel, and only then reads [time.Now] as the receive instant
-// — so every RTT carries the goroutine-wakeup + channel-hop latency, which dominates on
-// a quiet LAN/loopback target and inflates AVG/JIT far above the true network RTT (MIN
-// stays near the floor; AVG and JIT balloon).
+// It differs from the other OSes' path (icmp_native.go) for one reason: RTT accuracy. That
+// one reads [time.Now] once its goroutine has been woken with the reply, so every RTT
+// carries the wakeup, which dominates on a quiet LAN/loopback target and inflates AVG/JIT
+// above the true network RTT (MIN stays near the floor).
 //
-// Here the send and receive happen synchronously on the calling goroutine, and the
-// receive instant comes from the kernel's SO_TIMESTAMPNS software timestamp (stamped at
-// RX softirq, before any scheduling) — the same TX=userspace-CLOCK_REALTIME /
+// Here the receive instant comes from the kernel's SO_TIMESTAMPNS software timestamp
+// (stamped at RX softirq, before any scheduling) — the same TX=userspace-CLOCK_REALTIME /
 // RX=kernel-software approach iputils' ping uses. The socket is nonblocking and driven
 // through the Go runtime poller (os.File + RawConn), so a parked recv holds no OS thread
 // (one blocked thread per in-flight probe would otherwise pile up across an async round
 // during an outage). A persistent socket would not help accuracy: it is opened before
 // tSend, so its setup is never inside the measured RTT; Send stays stateless per-probe.
 //
-// raw vs datagram follows useICMPPrivileged() exactly as the portable path does, so the
-// behavior on root, non-root, and unprivileged LXC (where the datagram path is blocked
-// and the raw path is used) is unchanged. A raw ICMP socket sees every host's ICMP, so
-// id+seq+token+src is load-bearing there; the datagram socket is demuxed by the kernel and
-// rewrites our id, so it matches on seq+token+src only. The next-hop prober reads its
-// replies through the same raw-path receive (awaitReply, nexthop_reply_linux.go).
+// raw vs datagram follows useICMPPrivileged(), as on the other OSes. A raw ICMP socket sees
+// every host's ICMP, so id+seq+token+src is load-bearing there; the datagram socket is
+// demuxed by the kernel and rewrites our id, so it matches on seq+token+src only. The
+// next-hop prober reads its replies through the same raw-path receive (awaitReply,
+// nexthop_reply_linux.go).
 func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 	ip, zoneID, err := p.resolve(ctx)
 	if err != nil {
@@ -222,10 +218,10 @@ func icmpFamilyFor(f probe.Family) icmpFamily {
 }
 
 // egressControl returns the per-send control message that pins the outgoing interface to
-// ifIndex (IP_PKTINFO / IPV6_PKTINFO). This is privilege-free on every kernel, matching
-// pro-bing's ControlMessage{IfIndex} — unlike SO_BINDTODEVICE, which the kernel gated on
-// CAP_NET_RAW before 5.7. The source IP is left zero so the kernel auto-picks it to match
-// the destination scope (documented under direct in docs/configuration.md).
+// ifIndex (IP_PKTINFO / IPV6_PKTINFO). This is privilege-free on every kernel, unlike
+// SO_BINDTODEVICE, which the kernel gated on CAP_NET_RAW before 5.7. The source IP is left
+// zero so the kernel auto-picks it to match the destination scope (documented under direct
+// in docs/configuration.md).
 func (f icmpFamily) egressControl(ifIndex int) []byte {
 	if f.domain == unix.AF_INET {
 		return (&ipv4.ControlMessage{IfIndex: ifIndex}).Marshal()
@@ -452,8 +448,8 @@ func retryable(err error) bool {
 }
 
 // retryableSend extends retryable with ENOBUFS — transient output-queue congestion (a full
-// qdisc/txqueue), which pro-bing retried rather than scoring as a down host. Bounded by the
-// write deadline, so sustained congestion still ends as a timeout failure.
+// qdisc/txqueue), which says nothing about the target. Bounded by the write deadline, so
+// sustained congestion ends as an echo that was never sent.
 func retryableSend(err error) bool {
 	return retryable(err) || errors.Is(err, unix.ENOBUFS)
 }

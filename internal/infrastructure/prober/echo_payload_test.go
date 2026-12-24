@@ -62,7 +62,7 @@ func TestNativeIPv4HeaderRemoval(t *testing.T) {
 func TestJumboEchoReplyMatching(t *testing.T) {
 	for _, tc := range []struct {
 		peer string
-		kind echoReplyKind
+		kind echoKind
 		size int
 	}{
 		{"192.0.2.1", echoKindV4, 8972},

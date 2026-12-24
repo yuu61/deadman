@@ -3,13 +3,43 @@
 package prober
 
 import (
-	"errors"
+	"fmt"
 	"net"
+
+	"golang.org/x/net/icmp"
 )
 
-const nativeBSDEcho = false
+// listenNativeEcho opens an ICMP socket with the system's default buffers. Windows sends
+// its direct probes on it; Linux has its own Send (icmp_linux.go), and only its tests do.
+func (p *icmpPinger) listenNativeEcho(dest *net.IPAddr) (*nativeEchoConn, error) {
+	index, err := nativeEchoInterface(p.source)
+	if err != nil {
+		return nil, err
+	}
 
-// Linux sends through icmp_linux.go; other platforms use pro-bing or sendScoped.
-func (*icmpPinger) listenNativeEcho(*net.IPAddr) (*nativeEchoConn, error) {
-	return nil, errors.New("BSD native ICMP is unavailable on this OS")
+	raw, datagram, source := "ip6:ipv6-icmp", "udp6", "::"
+	if dest.IP.To4() != nil {
+		raw, datagram, source = "ip4:icmp", "udp4", "0.0.0.0"
+	}
+
+	network := datagram
+	if p.privileged {
+		network = raw
+	}
+
+	if addr, ok := p.source.Addr(); ok {
+		source = addr.String()
+	}
+
+	conn, err := icmp.ListenPacket(network, source)
+	if err != nil {
+		return nil, fmt.Errorf("open ICMP socket: %w", err)
+	}
+
+	return &nativeEchoConn{
+		PacketConn: conn,
+		v4:         conn.IPv4PacketConn(),
+		v6:         conn.IPv6PacketConn(),
+		ifIndex:    index,
+	}, nil
 }

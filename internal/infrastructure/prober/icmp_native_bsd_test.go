@@ -4,6 +4,7 @@ package prober
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"runtime"
 	"strconv"
@@ -41,28 +42,33 @@ func TestBSDNativeEchoSocketBuffers(t *testing.T) {
 	}
 }
 
-func TestBSDPortableJumboLoopback(t *testing.T) {
+func TestBSDNativeEchoLoopback(t *testing.T) {
 	for _, address := range []string{"127.0.0.1", "::1"} {
 		for _, privileged := range []bool{false, true} {
-			t.Run(address+"/raw="+strconv.FormatBool(privileged), func(t *testing.T) {
-				p := &icmpPinger{
-					dest:       compiled(t, probe.Spec{Addr: address}).Destination(),
-					privileged: privileged,
-					echo:       probe.EchoOptions{Size: probe.PayloadBytes(8972)},
-				}
+			for _, size := range []int{probe.DirectPayloadSize, 8972} {
+				t.Run(
+					fmt.Sprintf("%s/raw=%t/size=%d", address, privileged, size),
+					func(t *testing.T) {
+						p := &icmpPinger{
+							dest:       compiled(t, probe.Spec{Addr: address}).Destination(),
+							privileged: privileged,
+							echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},
+						}
 
-				// Check support and permissions before requiring a successful probe.
-				fd := openBSDTestEchoSocket(t, p, address)
+						// Check support and permissions before requiring a successful probe.
+						fd := openBSDTestEchoSocket(t, p, address)
 
-				err := unix.Close(fd)
-				if err != nil {
-					t.Fatal(err)
-				}
+						err := unix.Close(fd)
+						if err != nil {
+							t.Fatal(err)
+						}
 
-				if result := p.sendPortable(t.Context()); !result.IsSuccess() {
-					t.Fatalf("jumbo loopback: %+v", result)
-				}
-			})
+						if result := p.sendNativeEcho(t.Context()); !result.IsSuccess() {
+							t.Fatalf("loopback: %+v", result)
+						}
+					},
+				)
+			}
 		}
 	}
 }

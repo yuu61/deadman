@@ -59,7 +59,7 @@ func assertUnobservedProbe(t *testing.T, result probe.Result, want probe.ResultC
 // Cancel only after resolution starts, so this tests an in-flight lookup rather than
 // the early return for an already canceled context. Both ICMP implementations run here.
 func TestProbeDNSHonorsCallerLifetime(t *testing.T) {
-	for _, adapter := range []string{"native_icmp", "portable_icmp", "quic", "tcp"} {
+	for _, adapter := range []string{"direct", "native_echo", "quic", "tcp"} {
 		for _, deadline := range []bool{false, true} {
 			name := "cancel"
 			if deadline {
@@ -107,13 +107,13 @@ func TestProbeDNSHonorsCallerLifetime(t *testing.T) {
 				}
 
 				send := p.Send
-				if adapter == "portable_icmp" {
+				if adapter == "native_echo" {
 					icmp, ok := p.(*icmpPinger)
 					if !ok {
 						t.Fatalf("unexpected adapter %T", p)
 					}
 
-					send = icmp.sendPortable
+					send = icmp.sendNativeEcho
 				}
 
 				ctx, cancel := context.WithCancel(t.Context())
