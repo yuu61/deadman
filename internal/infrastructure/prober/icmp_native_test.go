@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"os"
 	"strconv"
-	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -204,7 +203,7 @@ func (c *congestedConn) WriteTo(b []byte, _ net.Addr) (int, error) {
 	if c.refusals > 0 {
 		c.refusals--
 
-		return 0, &net.OpError{Op: "write", Err: os.NewSyscallError("sendto", syscall.ENOBUFS)}
+		return 0, &net.OpError{Op: "write", Err: os.NewSyscallError("sendto", errSendQueueFull)}
 	}
 
 	return len(b), nil

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"syscall"
 	"time"
 
 	"golang.org/x/net/icmp"
@@ -208,8 +207,8 @@ func nativeEchoInterface(source probe.Source) (int, error) {
 const sendRetryInterval = time.Millisecond
 
 // writeNativeEcho sends the echo and returns the instant of the successful send. A full
-// output queue (ENOBUFS) is transient congestion of this host, so it is retried until ctx
-// ends, as Linux's Send does.
+// output queue is transient congestion of this host, so it is retried until ctx ends, as
+// Linux's Send does.
 func writeNativeEcho(
 	ctx context.Context,
 	conn net.PacketConn,
@@ -220,7 +219,7 @@ func writeNativeEcho(
 		start := time.Now()
 
 		_, err := conn.WriteTo(data, target)
-		if !errors.Is(err, syscall.ENOBUFS) {
+		if !errors.Is(err, errSendQueueFull) {
 			return start, err
 		}
 
