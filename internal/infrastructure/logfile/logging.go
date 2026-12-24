@@ -30,10 +30,11 @@ const (
 // can never be created, such as a symlink into a missing directory.
 const createAttempts = 3
 
-// indexFile lists which row each log file is for: a line "<file>\t<name>\t<address>" is
-// appended the first time a run logs the row, and again whenever its name or address
-// changes, so the last line of a file is its row as it stands. A log file's name comes
-// from the row's identity alone, which neither shows.
+// indexFile lists which row each log file is for: a line
+// "<file>\t<name>\t<address>\t<row ID>" is appended the first time a run logs the row, and
+// again whenever its name or address changes, so the last line of a file is its row as it
+// stands. A log file's name comes from the ID alone, which tells apart the rows that differ
+// in neither name nor address.
 const indexFile = "targets.tsv"
 
 // statusWords are the log's words for the target states: an unavailable probe leaves the
@@ -152,7 +153,11 @@ func (s *logStore) list(file string, reading monitor.Reading) error {
 		return nil
 	}
 
-	err := s.append(indexFile, file+"\t"+indexField(l.name)+"\t"+indexField(l.addr)+"\n")
+	// The ID is written as it is, so that its hash is the file's name. It holds no tab or
+	// line break: its fields are quoted (see probe.Plan.Identity).
+	fields := []string{file, indexField(l.name), indexField(l.addr), reading.ID}
+
+	err := s.append(indexFile, strings.Join(fields, "\t")+"\n")
 	if err != nil {
 		return err
 	}

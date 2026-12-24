@@ -100,9 +100,9 @@ func TestIndexNamesEachFilesRow(t *testing.T) {
 
 	// Fixed names preserve the on-disk contract across changes to logFileName.
 	want := strings.Join([]string{
-		"target-d609cd3d7f0ee09e96276ebf.log\tweb\t192.0.2.1",
-		"target-002b85f86e07e0e7ba752f57.log\tdb\t192.0.2.2",
-		"target-d609cd3d7f0ee09e96276ebf.log\tweb front\t192.0.2.1",
+		"target-d609cd3d7f0ee09e96276ebf.log\tweb\t192.0.2.1\tweb#1",
+		"target-002b85f86e07e0e7ba752f57.log\tdb\t192.0.2.2\tdb#1",
+		"target-d609cd3d7f0ee09e96276ebf.log\tweb front\t192.0.2.1\tweb#1",
 	}, "\n") + "\n"
 	if string(b) != want {
 		t.Errorf("index =\n%s\nwant\n%s", b, want)
@@ -139,7 +139,7 @@ func TestLogRecreatesARemovedDirectory(t *testing.T) {
 		t.Fatalf("log after the directory was removed = %v", lines)
 	}
 
-	assertIndex(t, dir, logFileName("host#1")+"\thost\t192.0.2.1\n")
+	assertIndex(t, dir, indexLine("host#1", "host", "192.0.2.1"))
 }
 
 // Failed index or result writes must still permit replacing the directory,
@@ -180,7 +180,7 @@ func TestLogRecoversAfterWriteError(t *testing.T) {
 				t.Fatalf("log after repairing the directory = %v", lines)
 			}
 
-			assertIndex(t, dir, logFileName("host#1")+"\thost\t192.0.2.1\n")
+			assertIndex(t, dir, indexLine("host#1", "host", "192.0.2.1"))
 		})
 	}
 }
@@ -224,9 +224,9 @@ func TestLogKeepsIndexWhileOneRowFails(t *testing.T) {
 		}
 	}
 
-	assertIndex(t, dir, logFileName("a#1")+"\ta\t192.0.2.1\n"+
-		logFileName("b#1")+"\tb\t192.0.2.2\n"+
-		logFileName("c#1")+"\tc\t192.0.2.3\n")
+	assertIndex(t, dir, indexLine("a#1", "a", "192.0.2.1")+
+		indexLine("b#1", "b", "192.0.2.2")+
+		indexLine("c#1", "c", "192.0.2.3"))
 }
 
 // An index that cannot be opened fails only the rows that still need an index line: a
@@ -329,12 +329,16 @@ func TestLogFollowsReplacedDirectory(t *testing.T) {
 				}
 			}
 
-			index := logFileName("web#1") + "\tweb\t192.0.2.1\n" +
-				logFileName("db#1") + "\tdb\t192.0.2.2\n"
+			index := indexLine("web#1", "web", "192.0.2.1") + indexLine("db#1", "db", "192.0.2.2")
 			assertIndex(t, dir, index)
 			assertIndex(t, old, index)
 		})
 	}
+}
+
+// indexLine is the index's line for the row of id, shown as name at addr.
+func indexLine(id, name, addr string) string {
+	return strings.Join([]string{logFileName(id), name, addr, id}, "\t") + "\n"
 }
 
 func assertIndex(t *testing.T, dir, want string) {
@@ -393,7 +397,7 @@ func TestLogRepairsInterruptedTailAfterRestart(t *testing.T) {
 			t.Fatalf("unrepaired log: %v", lines)
 		}
 
-		assertIndex(t, dir, logFileName(first.ID)+"\thost\t192.0.2.1\n")
+		assertIndex(t, dir, indexLine(first.ID, "host", "192.0.2.1"))
 	}
 }
 
@@ -570,7 +574,7 @@ func TestLogReopensAFileAnotherWriterIsCreating(t *testing.T) {
 		t.Errorf("log = %v, want one record", lines)
 	}
 
-	assertIndex(t, dir, logFileName("host#1")+"\thost\t192.0.2.1\n")
+	assertIndex(t, dir, indexLine("host#1", "host", "192.0.2.1"))
 }
 
 // Only an open that says the file does not exist is repeated, and only so often: a name
