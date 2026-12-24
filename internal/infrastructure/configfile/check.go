@@ -2,9 +2,7 @@ package configfile
 
 import (
 	"errors"
-	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	"github.com/yuu61/deadman/internal/application/config"
@@ -51,9 +49,8 @@ func checkLine(line string, checkSetting func(config.Setting) error) []error {
 		return nil
 	}
 
-	keyword := strings.ToLower(fields[0])
-	if _, ok := directives[keyword]; ok {
-		return checkDirective(keyword, fields[1:], checkSetting)
+	if readings, ok := readDirective(fields[0], fields[1:]); ok {
+		return checkReadings(readings, checkSetting)
 	}
 
 	return checkTarget(fields)
@@ -87,86 +84,17 @@ func checkTarget(fields []string) []error {
 	return problems
 }
 
-func checkDirective(
-	keyword string,
-	args []string,
-	checkSetting func(config.Setting) error,
-) []error {
-	if len(args) == 0 {
-		return []error{fmt.Errorf("%s needs a value", keyword)}
-	}
-
-	if keyword == columnDirective {
-		return checkColumns(args, checkSetting)
-	}
-
-	if len(args) != 1 {
-		return []error{fmt.Errorf("%s expects exactly one value", keyword)}
-	}
-
-	setting, err := readSetting(keyword, args[0])
-	if err == nil {
-		err = checkSetting(setting)
-	}
-
-	if err != nil {
-		return []error{err}
-	}
-
-	return nil
-}
-
-func readSetting(keyword, value string) (config.Setting, error) {
-	switch keyword {
-	case scaleDirective:
-		number, err := strconv.ParseFloat(value, 64)
-		if err != nil {
-			return nil, fmt.Errorf("scale expects a number: %w", err)
-		}
-
-		return config.Scale(number), nil
-	case splitDirective:
-		number, err := strconv.Atoi(value)
-		if err != nil {
-			return nil, fmt.Errorf("split expects an integer: %w", err)
-		}
-
-		return config.Split(number), nil
-	case precisionDirective:
-		return config.Precision(value), nil
-	case glyphDirective:
-		return config.Glyph(value), nil
-	case separatorBlankDirective:
-		visible, err := parseBool(value)
-		if err != nil {
-			return nil, fmt.Errorf("separator_blank expects on|off: %w", err)
-		}
-
-		return config.SeparatorBlank(visible), nil
-	default:
-		panic("unhandled display directive")
-	}
-}
-
-func checkColumns(args []string, checkSetting func(config.Setting) error) []error {
+// checkReadings reports the readings of a directive line that are wrong: by their syntax,
+// or else by their value.
+func checkReadings(readings []reading, checkSetting func(config.Setting) error) []error {
 	var problems []error
 
-	for _, arg := range args {
-		key, value, ok := strings.Cut(arg, "=")
-		if !ok || key == "" {
-			problems = append(problems, errors.New("columns expects KEY=on|off attributes"))
-
-			continue
+	for _, r := range readings {
+		err := r.err
+		if err == nil {
+			err = checkSetting(r.setting)
 		}
 
-		visible, err := parseBool(value)
-		if err != nil {
-			problems = append(problems, fmt.Errorf("columns %s: %w", key, err))
-
-			continue
-		}
-
-		err = checkSetting(config.Column{Key: strings.ToUpper(key), Visible: visible})
 		if err != nil {
 			problems = append(problems, err)
 		}

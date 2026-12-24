@@ -17,7 +17,6 @@ import (
 	"io"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -28,71 +27,6 @@ const (
 	blankMarker       = "#blank"
 	columnBreakMarker = "#pane"
 )
-
-// Directive keywords. A line whose first field is one of these is a global display
-// setting rather than a target (a host named like a directive is not expected).
-const (
-	columnDirective         = "columns"
-	scaleDirective          = "scale"
-	precisionDirective      = "precision"
-	splitDirective          = "split"
-	glyphDirective          = "glyph"
-	separatorBlankDirective = "separator_blank"
-)
-
-// directives maps a keyword to its handler, applied to the line's remaining fields.
-// Handlers check syntax only: a well-formed value is recorded as written (a later line
-// of the same directive overrides it), and a malformed or missing one is ignored, so a
-// typo degrades to the default rather than aborting the parse. Whether a value is
-// usable — a scale within range, a known precision or glyph name, a positive split — is
-// the frontend's call, since the frontend owns those vocabularies.
-var directives = map[string]func(d *config.Display, args []string){
-	columnDirective: func(d *config.Display, args []string) {
-		for _, kv := range args {
-			applyColumn(d.Columns, kv)
-		}
-	},
-	scaleDirective: func(d *config.Display, args []string) {
-		if len(args) == 0 {
-			return
-		}
-
-		n, err := strconv.ParseFloat(args[0], 64)
-		if err == nil {
-			d.Scale = n
-		}
-	},
-	precisionDirective: func(d *config.Display, args []string) {
-		if len(args) > 0 {
-			d.Precision = args[0]
-		}
-	},
-	glyphDirective: func(d *config.Display, args []string) {
-		if len(args) > 0 {
-			d.Glyph = args[0]
-		}
-	},
-	splitDirective: func(d *config.Display, args []string) {
-		if len(args) == 0 {
-			return
-		}
-
-		n, err := strconv.Atoi(args[0])
-		if err == nil {
-			d.Cols = n
-		}
-	},
-	separatorBlankDirective: func(d *config.Display, args []string) {
-		if len(args) == 0 {
-			return
-		}
-
-		value, err := parseBool(args[0])
-		if err == nil {
-			d.SeparatorBlank = value
-		}
-	},
-}
 
 var reSeparator = regexp.MustCompile(`^-+$`)
 
@@ -141,11 +75,8 @@ func Parse(r io.Reader) (config.Config, error) {
 			return
 		}
 
-		// Directive keywords are matched case-insensitively (like the column on/off
-		// values), so a capitalized "Scale 5" applies the setting instead of silently
-		// becoming a phantom target.
-		if h, ok := directives[strings.ToLower(fields[0])]; ok {
-			h(&cfg.Display, fields[1:])
+		if readings, ok := readDirective(fields[0], fields[1:]); ok {
+			applyReadings(&cfg.Display, readings)
 
 			return
 		}
@@ -346,25 +277,6 @@ func parseAttributes(fields []string) (map[string]string, []string, string) {
 	}
 
 	return attrs, dropped, problem
-}
-
-// applyColumn parses one "KEY=on|off" token from a "columns" directive and records
-// the column's visibility (key upper-cased) in cols. on/off, true/false, yes/no and
-// 1/0 are accepted (case-insensitive); malformed tokens and unknown bool spellings
-// are ignored for display directives.
-func applyColumn(cols map[string]bool, kv string) {
-	key, val, ok := strings.Cut(kv, "=")
-	if !ok {
-		return
-	}
-
-	// Unknown display booleans are ignored (no map entry).
-	v, err := parseBool(val)
-	if err != nil {
-		return
-	}
-
-	cols[strings.ToUpper(key)] = v
 }
 
 // Load opens and parses the config file at path. Its errors are the file's open and

@@ -445,7 +445,7 @@ linters:
         path: internal/presentation/tui/(columns|prefs)\.go
         text: '^(precisionModes|structuralCols|statColumns|logFactors|scaleSteps) is a global variable$'
       - linters: [gochecknoglobals]
-        path: internal/infrastructure/configfile/(parse|probe)\.go
+        path: internal/infrastructure/configfile/(directive|probe)\.go
         text: '^(directives|readers) is a global variable$'
       - linters: [gochecknoglobals]
         path: internal/domain/probe/method\.go
