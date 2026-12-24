@@ -313,9 +313,9 @@ func asModel(t *testing.T, next tea.Model) Model {
 	return m
 }
 
-// openModel opens a session on svc as cmd/deadman does and builds the model over it,
-// starting its program and closing it when the test ends.
-func openModel(t *testing.T, svc *monitoring.Service, o testOptions) Model {
+// idleModel opens a session on svc as cmd/deadman does and builds the model over it, for a
+// test that runs it itself. The model is closed when the test ends.
+func idleModel(t *testing.T, svc *monitoring.Service, o testOptions) Model {
 	t.Helper()
 
 	session, loaded, err := svc.Open(t.Context(), o.Async)
@@ -325,6 +325,16 @@ func openModel(t *testing.T, svc *monitoring.Service, o testOptions) Model {
 
 	m := New(session, loaded, o.options())
 	t.Cleanup(m.Close)
+
+	return m
+}
+
+// openModel is an idleModel with its program started.
+func openModel(t *testing.T, svc *monitoring.Service, o testOptions) Model {
+	t.Helper()
+
+	m := idleModel(t, svc, o)
+	session := m.session
 
 	prog := &program{sent: make(chan tea.Msg, sentDepth)}
 	if r, ok := scripts.Load(svc); ok {

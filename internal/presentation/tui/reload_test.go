@@ -32,17 +32,14 @@ func updateModel(t *testing.T, m Model, msg tea.Msg) (Model, tea.Cmd) {
 	return next, cmd
 }
 
-func awaitMessage(t *testing.T, messages <-chan tea.Msg) tea.Msg {
+// deliver runs a command of the model to its end outside the model's program, and has
+// Update take its event. The command's own message will not do: it is nil while an
+// eventsReady is under way in the program.
+func deliver(t *testing.T, m Model, cmd tea.Cmd) (Model, tea.Cmd) {
 	t.Helper()
+	cmd()
 
-	select {
-	case msg := <-messages:
-		return msg
-	case <-time.After(time.Second):
-		t.Fatal("reload command did not finish")
-
-		return nil
-	}
+	return updateModel(t, m, eventsReady{})
 }
 
 func TestReloadPreparationDoesNotBlockUpdates(t *testing.T) {
@@ -94,8 +91,12 @@ func TestReloadPreparationDoesNotBlockUpdates(t *testing.T) {
 			m := openModel(t, svc, testOptions{Scale: 10})
 			m, command := updateModel(t, m, reloadMsg{})
 
-			messages := make(chan tea.Msg, 1)
-			go func() { messages <- command() }()
+			reloaded := make(chan struct{})
+			go func() {
+				defer close(reloaded)
+
+				command()
+			}()
 
 			select {
 			case <-started:
@@ -113,7 +114,13 @@ func TestReloadPreparationDoesNotBlockUpdates(t *testing.T) {
 
 			close(proceed)
 
-			m, next := updateModel(t, m, awaitMessage(t, messages))
+			select {
+			case <-reloaded:
+			case <-time.After(time.Second):
+				t.Fatal("reload command did not finish")
+			}
+
+			m, next := updateModel(t, m, eventsReady{})
 			if len(m.rows()) != 2 || snapshotAt(t, m, 0).Snt != 1 ||
 				m.precIdx != 1 {
 				t.Fatal("reload lost live history or view preferences")
@@ -177,7 +184,7 @@ func TestProgramExitReleasesUndeliveredReload(t *testing.T) {
 		},
 		Host: stubHost{},
 	})
-	m := openModel(t, svc, testOptions{})
+	m := idleModel(t, svc, testOptions{})
 	program := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(io.Discard),
 		tea.WithoutRenderer(), tea.WithoutSignalHandler())
 	t.Cleanup(program.Kill)
@@ -257,16 +264,20 @@ func countingService(src *testSource) (*monitoring.Service, *[]*closeCounter) {
 func TestReloadAppliesOnlyLatestRequest(t *testing.T) {
 	src := &testSource{} // the session opens with no targets, so no adapter is built.
 	svc, built := countingService(src)
-	m := openModel(t, svc, testOptions{})
+	m := idleModel(t, svc, testOptions{})
 
 	src.cfg = config.Config{Lines: []config.Line{config.Target{Name: "old", Addr: "192.0.2.1"}}}
 	m, firstCommand := updateModel(t, m, reloadMsg{})
-	first := firstCommand()
+	firstCommand()
+
+	first := m.inbox.take() // delivered only after the second.
 	src.cfg = config.Config{Lines: []config.Line{config.Target{Name: "new", Addr: "192.0.2.2"}}}
 	m, secondCommand := updateModel(t, m, reloadMsg{})
-	m, _ = updateModel(t, m, secondCommand())
+	m, _ = deliver(t, m, secondCommand)
 
-	m, next := updateModel(t, m, first)
+	late, next := m.handleMonitoring(first)
+
+	m = asModel(t, late)
 	if snapshotAt(t, m, 0).Name != "new" || next != nil {
 		t.Fatal("older completion replaced the latest config")
 	}
@@ -282,12 +293,15 @@ func TestReloadAppliesOnlyLatestRequest(t *testing.T) {
 
 func TestFailedReloadKeepsSessionRunning(t *testing.T) {
 	src := sourceOf([]config.Line{config.Target{Name: "kept", Addr: "192.0.2.1"}}, testOptions{})
-	m := openModel(t, testService(stubHost{}, src), testOptions{})
+	m := openModel(t, testService(stubHost{}, src), testOptions{Async: true})
+
+	// Once the row's probe waits for its reply, only the reload has an event to deliver.
+	m, _ = drive(t, m, until(func(m Model) bool { return slices.Contains(m.inflight, true) }))
 
 	src.err = errNoConfig
 	m, command := updateModel(t, m, reloadMsg{})
 
-	m, next := updateModel(t, m, command())
+	m, next := deliver(t, m, command)
 	if next != nil || !strings.Contains(strings.Join(m.warnings, " "), "reload failed") {
 		t.Fatal("failed reload disrupted monitoring or hid its error")
 	}
@@ -301,12 +315,12 @@ func TestFailedReloadKeepsSessionRunning(t *testing.T) {
 func TestCloseCancelsReplacementAndIgnoresReloadCompletion(t *testing.T) {
 	src := sourceOf([]config.Line{config.Target{Name: "h", Addr: "192.0.2.1"}}, testOptions{})
 	svc, built := countingService(src)
-	m := openModel(t, svc, testOptions{})
+	m := idleModel(t, svc, testOptions{})
 	original := m // run's deferred Close holds this copy throughout the program.
 	m, command := updateModel(t, m, reloadMsg{})
-	m, _ = updateModel(t, m, command())
+	m, _ = deliver(t, m, command)
 	m, command = updateModel(t, m, reloadMsg{})
-	late := command() // prepared before the program exits, delivered after.
+	command() // prepared before the program exits, delivered after.
 
 	original.Close()
 
@@ -316,7 +330,7 @@ func TestCloseCancelsReplacementAndIgnoresReloadCompletion(t *testing.T) {
 
 	rows := m.rows()
 
-	m, next := updateModel(t, m, late)
+	m, next := updateModel(t, m, eventsReady{})
 	if len(m.rows()) != len(rows) || next != nil {
 		t.Fatal("reload completion revived a closed model")
 	}

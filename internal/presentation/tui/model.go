@@ -58,6 +58,7 @@ type Model struct {
 // snapshots of its rows.
 type link struct {
 	session *monitoring.Session // owns the rows; schedules, records, reloads and cancels the probes.
+	inbox   *inbox              // the events of finished tasks, on their way to the session.
 	lines   []monitoring.Line   // the table's lines in config order, with detached snapshots.
 	labels  []string            // each line's VIA label; a line's plan changes only with the table.
 }
@@ -80,6 +81,7 @@ func New(session *monitoring.Session, loaded monitoring.Loaded, opts Options) Mo
 
 	m := Model{
 		session:     session,
+		inbox:       &inbox{},
 		viewPrefs:   prefs,
 		async:       session.Async(),
 		opts:        opts,
@@ -109,21 +111,9 @@ func formatHostInfo(host, address string) string {
 // Session.Reload directly).
 type reloadMsg struct{}
 
-// taskCommand runs task as a command. A task with nothing to report sends no message.
-func taskCommand(task monitoring.Task) tea.Cmd {
-	return func() tea.Msg {
-		event, ok := task()
-		if !ok {
-			return nil
-		}
-
-		return event
-	}
-}
-
 // Init starts the first ping round immediately.
 func (m Model) Init() tea.Cmd {
-	return taskCommand(m.session.Start())
+	return m.inbox.command(m.session.Start())
 }
 
 // Update is the Elm-style state transition. It dispatches each message kind to a
@@ -143,9 +133,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		return m.handleBackground(msg), nil
 	case reloadMsg:
-		return m, taskCommand(m.session.Reload())
-	case monitoring.Event:
-		return m.handleMonitoring(msg)
+		return m, m.inbox.command(m.session.Reload())
+	case eventsReady:
+		return m.handleMonitoring(m.inbox.take())
 	}
 
 	return m, nil
@@ -221,11 +211,27 @@ func (m Model) refreshRows() Model {
 	return m
 }
 
-// handleMonitoring adapts application events to visual feedback. Scheduling,
+// handleMonitoring feeds the finished tasks' events to the session one by one, and runs the
+// tasks it answers with.
+func (m Model) handleMonitoring(events []monitoring.Event) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
+
+	for _, event := range events {
+		out := m.session.Update(event, time.Now())
+		m = m.showTransition(out)
+
+		for _, task := range out.Tasks {
+			cmds = append(cmds, m.inbox.command(task))
+		}
+	}
+
+	return m, tea.Batch(cmds...)
+}
+
+// showTransition adapts what an event changed to visual feedback. Scheduling,
 // cancellation, stale-event rejection, result recording and reload sequencing belong to
 // Session; the model keeps display copies of what it reports.
-func (m Model) handleMonitoring(event monitoring.Event) (tea.Model, tea.Cmd) {
-	out := m.session.Update(event, time.Now())
+func (m Model) showTransition(out monitoring.Transition) Model {
 	m = m.showProbing(out)
 
 	if out.Reload != nil {
@@ -245,12 +251,7 @@ func (m Model) handleMonitoring(event monitoring.Event) (tea.Model, tea.Cmd) {
 		m = m.showLogHealth(out.LogError)
 	}
 
-	cmds := make([]tea.Cmd, 0, len(out.Tasks))
-	for _, task := range out.Tasks {
-		cmds = append(cmds, taskCommand(task))
-	}
-
-	return m, tea.Batch(cmds...)
+	return m
 }
 
 // showProbing steps the probing indicator as a transition reports it: the spinner, the
