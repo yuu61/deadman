@@ -5,6 +5,10 @@ import (
 	"time"
 )
 
+// RelayPingWait is how long the ping a relay runs waits for its reply, which the adapter
+// passes to it. Darwin's ping6 takes no such option and waits longer.
+const RelayPingWait = time.Second
+
 // Timeout is an optional overall SSH probe deadline, distinct from its ping wait.
 type Timeout struct {
 	duration time.Duration
@@ -23,8 +27,16 @@ func (t Timeout) normalize(def time.Duration) (Timeout, error) {
 		d = t.duration
 	}
 
-	if d <= 0 {
-		return Timeout{}, fmt.Errorf("invalid timeout %s (want positive seconds)", d)
+	// A deadline within the ping's own wait always ends the probe before the ping can report
+	// a silent target, turning its loss into a relay timeout. The SSH login takes its share
+	// too, but how long that is, only the relay knows.
+	if d <= RelayPingWait {
+		return Timeout{}, fmt.Errorf(
+			"invalid timeout %s: want more than %s, enough for the SSH login and the ping (default %s)",
+			d,
+			RelayPingWait,
+			def,
+		)
 	}
 
 	return TimeoutAfter(d), nil

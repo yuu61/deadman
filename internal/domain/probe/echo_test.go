@@ -26,8 +26,6 @@ func TestEchoOptionsRejectInvalidConditions(t *testing.T) {
 		SSH{Host: "r", OS: OSJUNOS, Interface: CLIWordOf("-ge-0/0/0.0")},
 		SSH{Host: "r", OS: OSJUNOS, Instance: CLIWordOf("-MGMT")},
 		SSH{Host: "r", OS: OSJUNOS, Instance: CLIWordOf("$(reboot)")},
-		SSH{Host: "r", OS: OSJUNOS, Timeout: TimeoutAfter(0)},
-		SSH{Host: "r", OS: OSLinux, Timeout: TimeoutAfter(-time.Second)},
 	} {
 		_, err := Compile(Spec{Addr: "192.0.2.1", Params: params})
 		if err == nil {
@@ -175,12 +173,67 @@ func TestEchoIdentitySeparatesConditions(t *testing.T) {
 	}
 }
 
+// A deadline within the ping's own wait for a reply would report a silent target as a relay
+// timeout every round, whichever ping the relay runs.
+func TestTimeoutMustOutlastThePing(t *testing.T) {
+	for _, os := range []OS{OSLinux, OSDarwin, OSFreeBSD, OSJUNOS} {
+		for _, addr := range []string{"192.0.2.1", "2001:db8::1"} {
+			for _, c := range []struct {
+				timeout time.Duration
+				ok      bool
+			}{
+				{-time.Second, false},
+				{0, false},
+				{500 * time.Millisecond, false},
+				{RelayPingWait, false},
+				{RelayPingWait + time.Nanosecond, true},
+				{30 * time.Second, true},
+			} {
+				_, err := Compile(Spec{Addr: addr, Params: SSH{
+					Host: "r", OS: os, Timeout: TimeoutAfter(c.timeout),
+				}})
+				if (err == nil) != c.ok {
+					t.Errorf(
+						"%s %s timeout=%s: error %v, want ok = %v",
+						os,
+						addr,
+						c.timeout,
+						err,
+						c.ok,
+					)
+				}
+			}
+		}
+	}
+}
+
+// The refusal names the default, which is the deadline that fits the relay's own ping:
+// Darwin's ping6 waits far longer than the others.
+func TestRefusedTimeoutNamesTheDefault(t *testing.T) {
+	for _, c := range []struct {
+		os   OS
+		addr string
+		want string
+	}{
+		{OSLinux, "192.0.2.1", "(default 5s)"},
+		{OSDarwin, "192.0.2.1", "(default 5s)"},
+		{OSDarwin, "2001:db8::1", "(default 15s)"},
+	} {
+		_, err := Compile(Spec{Addr: c.addr, Params: SSH{
+			Host: "r", OS: c.os, Timeout: TimeoutAfter(time.Second),
+		}})
+		if err == nil || !strings.HasSuffix(err.Error(), c.want) {
+			t.Errorf("%s %s: error %v, want one ending in %s", c.os, c.addr, err, c.want)
+		}
+	}
+}
+
 // A deadline does not change which path is monitored, so tuning it keeps the row's history
 // and log file.
 func TestTimeoutDoesNotChangeIdentity(t *testing.T) {
 	for _, params := range [][2]Params{
 		{SSH{Host: "r", OS: OSLinux}, SSH{Host: "r", OS: OSLinux, Timeout: TimeoutAfter(30 * time.Second)}},
-		{SSH{Host: "r", OS: OSJUNOS}, SSH{Host: "r", OS: OSJUNOS, Timeout: TimeoutAfter(500 * time.Millisecond)}},
+		{SSH{Host: "r", OS: OSJUNOS}, SSH{Host: "r", OS: OSJUNOS, Timeout: TimeoutAfter(1500 * time.Millisecond)}},
 	} {
 		left := mustCompile(t, Spec{Addr: "192.0.2.1", Params: params[0]})
 

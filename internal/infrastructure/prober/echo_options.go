@@ -46,7 +46,7 @@ func (p *subprocessPinger) junosCommand() []string {
 		family = "inet6"
 	}
 
-	args := []string{"ping", p.addr, "count", "1", family, "wait", "1"}
+	args := []string{"ping", p.addr, "count", "1", family, "wait", pingWaitSeconds()}
 	if size := p.echo.Size.Bytes(); size != probe.RelayPayloadSize {
 		args = append(args, "size", strconv.Itoa(size))
 	}
