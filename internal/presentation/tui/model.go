@@ -13,18 +13,21 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
+	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/application/monitoring"
 )
 
 // Options holds what the TUI shows besides the monitored rows: facts about this host
-// and build, the display flags from the command line, and the terminal's glyph
+// and build, the display settings from the command line, and the terminal's glyph
 // capability. The composition root gathers them; the TUI only renders them.
 type Options struct {
 	Hostname    string
 	HostAddress string
 	Version     string // build version label shown in the title bar (Makefile -ldflags); "" = "dev".
 	Blink       bool   // blink the in-flight arrows in async mode.
-	Display     Flags  // display flags from the command line.
+	// Display is the display settings given on the command line, each one that CheckSetting
+	// accepts. They win over the config's directives.
+	Display []config.Setting
 	// BlockGlyphsOK reports whether the terminal renders the block elements; it is
 	// asked only when the glyph set is auto. nil counts as renderable.
 	BlockGlyphsOK func() bool
@@ -45,13 +48,12 @@ type Model struct {
 	opts        Options
 	hostInfo    string
 	fileColumns map[string]bool // the columns directives of the config being monitored, as written.
-	flagWarns   []string        // warnings about the command-line flags; kept across reloads.
 	configWarns []string        // warnings about the config being monitored (e.g. rp_filter).
 	reloadWarns []string        // why the latest reload could not read the config; empty once one is applied.
 	logDropped  int             // result lines the log has dropped, as the session last reported.
 	logError    string          // the latest storage failure the log reported; "" while none has.
 	logFailing  bool            // the log is still in that failure (false once it writes again).
-	warnings    []string        // header warnings: reloadWarns, flagWarns, configWarns, then the log's.
+	warnings    []string        // header warnings: reloadWarns, configWarns, then the log's.
 }
 
 // link ties the model to monitoring: the session, and the frontend's detached
@@ -74,20 +76,17 @@ type indicator struct {
 }
 
 // New builds the model over an open session, with loaded the session's config read:
-// its display directives are resolved against the command-line flags, and its warnings
+// its display directives are resolved against the command line's settings, and its warnings
 // are shown in the header.
 func New(session *monitoring.Session, loaded monitoring.Loaded, opts Options) Model {
-	prefs, flagWarns := resolveDisplay(opts.Display, loaded.Display, opts.BlockGlyphsOK)
-
 	m := Model{
 		session:     session,
 		inbox:       &inbox{},
-		viewPrefs:   prefs,
+		viewPrefs:   resolveDisplay(opts.Display, loaded.Display, opts.BlockGlyphsOK),
 		async:       session.Async(),
 		opts:        opts,
 		hostInfo:    formatHostInfo(opts.Hostname, opts.HostAddress),
 		fileColumns: knownColumns(loaded.Display.Columns),
-		flagWarns:   flagWarns,
 		configWarns: diagnosticLines(loaded.Warnings),
 	}
 
@@ -173,13 +172,11 @@ func (m Model) handleBackground(msg tea.BackgroundColorMsg) Model {
 
 // composeWarnings builds the header warning list. A failed reload leads: it answers the
 // operator's request, and a header too short for every warning cuts the tail. Then come
-// the flag warnings (e.g. an invalid -s), the config's startup/build warnings, and the
-// log's dropped lines. New, a finished reload and a dropped log line all go through it, so
-// a reload that regenerates the config warnings cannot silently drop the flag ones — the
-// rejected flag they describe is still in force-by-fallback after a reload — nor the
-// log's, which counts over the whole run.
+// the config's startup/build warnings and the log's dropped lines. New, a finished reload
+// and a dropped log line all go through it, so a reload that regenerates the config
+// warnings cannot silently drop the log's, which counts over the whole run.
 func (m Model) composeWarnings() Model {
-	w := slices.Concat(m.reloadWarns, m.flagWarns, m.configWarns)
+	w := slices.Concat(m.reloadWarns, m.configWarns)
 	if m.logDropped > 0 {
 		w = append(w, logDroppedLine(m.logDropped))
 	}

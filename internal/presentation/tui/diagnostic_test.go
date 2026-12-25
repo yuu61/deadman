@@ -81,8 +81,6 @@ func TestHeaderTextHasNoAmbiguousWidth(t *testing.T) {
 	lines = append(
 		lines,
 		Model{}.keysLine(),
-		scaleFlagWarning(-1),
-		colsFlagWarning(0),
 		reloadFailedLine(
 			"r",
 		),

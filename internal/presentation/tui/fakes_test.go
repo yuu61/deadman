@@ -44,7 +44,7 @@ func (s *testSource) load(context.Context) (config.Config, error) {
 // errNoConfig is testSource's read error for a config file that does not exist.
 var errNoConfig = errors.New("open deadman.conf: no such file or directory")
 
-// testOptions is the tests' shorthand for how a model starts: the display flags and host
+// testOptions is the tests' shorthand for how a model starts: the display settings and host
 // facts cmd/deadman would pass (-a, -b, -s, -c, -g), and the display directives of the
 // config the session opens with ("precision", "columns").
 type testOptions struct {
@@ -67,14 +67,27 @@ func (o testOptions) options() Options {
 		HostAddress: o.HostAddress,
 		Version:     o.Version,
 		Blink:       o.Blink,
-		Display: Flags{
-			Scale:    o.Scale,
-			ScaleSet: o.Scale != 0,
-			Glyph:    o.Glyph,
-			Cols:     o.Cols,
-			ColsSet:  o.Cols != 0,
-		},
+		Display:     o.given(),
 	}
+}
+
+// given is the display settings of the options o gives.
+func (o testOptions) given() []config.Setting {
+	var given []config.Setting
+
+	if o.Scale != 0 {
+		given = append(given, config.Scale(o.Scale))
+	}
+
+	if o.Cols != 0 {
+		given = append(given, config.Split(o.Cols))
+	}
+
+	if o.Glyph != "" {
+		given = append(given, config.Glyph(o.Glyph))
+	}
+
+	return given
 }
 
 // sourceOf is a config listing lines with o's display directives.

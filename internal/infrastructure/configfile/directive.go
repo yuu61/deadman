@@ -120,28 +120,7 @@ func readColumn(word string) (config.Setting, error) {
 func applyReadings(d *config.Display, readings []reading) {
 	for _, r := range readings {
 		if r.setting != nil {
-			applySetting(d, r.setting)
+			d.Set(r.setting)
 		}
-	}
-}
-
-// applySetting records a setting in d as written. A later line of the same directive
-// overrides it.
-func applySetting(d *config.Display, setting config.Setting) {
-	switch value := setting.(type) {
-	case config.Scale:
-		d.Scale = float64(value)
-	case config.Split:
-		d.Cols = int(value)
-	case config.Precision:
-		d.Precision = string(value)
-	case config.Glyph:
-		d.Glyph = string(value)
-	case config.SeparatorBlank:
-		d.SeparatorBlank = bool(value)
-	case config.Column:
-		d.Columns[value.Key] = value.Visible
-	default:
-		panic("unhandled display setting")
 	}
 }

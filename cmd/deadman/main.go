@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -36,15 +37,13 @@ const usageLine = "usage: deadman [options] configfile"
 
 // flagValues are where the options land as they are parsed.
 type flagValues struct {
-	scale  float64
-	async  bool
-	blink  bool
-	logDir string
-	cols   int
-	glyph  string
-	check  bool
-	format bool
-	write  bool
+	async   bool
+	blink   bool
+	logDir  string
+	check   bool
+	format  bool
+	write   bool
+	display []config.Setting // the display settings given, in order.
 }
 
 // cliOption is one option: its long name and, if it has one, its short name, both naming
@@ -71,6 +70,62 @@ func typedOption[T any](
 	}
 }
 
+// settingOption is an option that gives a display setting: a word that read makes one of,
+// added to *given. It is checked as it is parsed, so an unusable value is a usage error like
+// any other wrong option, where a directive's falls back to the default.
+func settingOption(
+	short, long, usage string,
+	read func(word string) (config.Setting, error),
+	given *[]config.Setting,
+) cliOption {
+	set := func(word string) error {
+		setting, err := read(word)
+		if err == nil {
+			err = tui.CheckSetting(setting)
+		}
+
+		if err == nil {
+			*given = append(*given, setting)
+		}
+
+		return err
+	}
+
+	return cliOption{
+		short: short, long: long, usage: usage,
+		define: func(fs *flag.FlagSet, name, usage string) { fs.Func(name, usage, set) },
+	}
+}
+
+// numberError words a failed number as the flag package does for its own options.
+func numberError(err error) error {
+	if errors.Is(err, strconv.ErrRange) {
+		return errors.New("value out of range")
+	}
+
+	return errors.New("parse error")
+}
+
+func readScale(word string) (config.Setting, error) {
+	number, err := strconv.ParseFloat(word, 64)
+	if err != nil {
+		return nil, numberError(err)
+	}
+
+	return config.Scale(number), nil
+}
+
+func readSplit(word string) (config.Setting, error) {
+	number, err := strconv.ParseInt(word, 0, strconv.IntSize)
+	if err != nil {
+		return nil, numberError(err)
+	}
+
+	return config.Split(number), nil
+}
+
+func readGlyph(word string) (config.Setting, error) { return config.Glyph(word), nil }
+
 // cliOptions are the command's options, landing in values, in the order -h lists them.
 // Both the flag set and -h are made from them, so the two cannot disagree.
 func cliOptions(values *flagValues) []cliOption {
@@ -82,7 +137,7 @@ func cliOptions(values *flagValues) []cliOption {
 		" (default " + tui.GlyphAuto + ")"
 
 	return []cliOption{
-		typedOption("s", "scale", scaleUsage, (*flag.FlagSet).Float64Var, &values.scale),
+		settingOption("s", "scale", scaleUsage, readScale, &values.display),
 		typedOption(
 			"a", "async-mode", "send ping asynchronously",
 			(*flag.FlagSet).BoolVar, &values.async,
@@ -95,16 +150,11 @@ func cliOptions(values *flagValues) []cliOption {
 			"l", "logging", "write log files under directory `DIR`",
 			(*flag.FlagSet).StringVar, &values.logDir,
 		),
-		typedOption(
+		settingOption(
 			"c", "split", "split the host list into `N` side-by-side columns (default 1)",
-			(*flag.FlagSet).IntVar, &values.cols,
+			readSplit, &values.display,
 		),
-		{
-			short:  "g",
-			long:   "glyph",
-			usage:  glyphUsage,
-			define: func(fs *flag.FlagSet, name, usage string) { fs.Func(name, usage, values.setGlyph) },
-		},
+		settingOption("g", "glyph", glyphUsage, readGlyph, &values.display),
 		typedOption(
 			"", "check", "check configuration without starting monitoring",
 			(*flag.FlagSet).BoolVar, &values.check,
@@ -118,17 +168,6 @@ func cliOptions(values *flagValues) []cliOption {
 			(*flag.FlagSet).BoolVar, &values.write,
 		),
 	}
-}
-
-// setGlyph takes -g/--glyph, checked as it is parsed, so a typo is a usage error rather
-// than a silent fallback; unset ("") lets the config directive or auto decide.
-func (v *flagValues) setGlyph(s string) error {
-	err := tui.CheckGlyph(s)
-	if err == nil {
-		v.glyph = s
-	}
-
-	return err
 }
 
 // newFlagSet registers options on a flag set, each short name as another name for its
@@ -188,7 +227,8 @@ func helpText() string {
 }
 
 // cliArgs is the parsed command line: what to monitor and log (for the composition
-// root), how to probe, and the display flags (resolved by the TUI against the config).
+// root), how to probe, and the display settings given (resolved by the TUI against the
+// config).
 type cliArgs struct {
 	ConfigPath string
 	LogDir     string
@@ -197,7 +237,7 @@ type cliArgs struct {
 	Check      bool
 	Format     bool
 	Write      bool
-	Display    tui.Flags
+	Display    []config.Setting
 }
 
 // parseArgs parses the command line. Flags may appear before or after the configfile;
@@ -242,13 +282,7 @@ func parseArgs(args []string) (cliArgs, error) {
 		Check:      values.check,
 		Format:     values.format,
 		Write:      values.write,
-		Display: tui.Flags{
-			Scale:    values.scale,
-			ScaleSet: flagGiven(fs, "s", "scale"),
-			Glyph:    values.glyph,
-			Cols:     values.cols,
-			ColsSet:  flagGiven(fs, "c", "split"),
-		},
+		Display:    values.display,
 	}, nil
 }
 
@@ -298,20 +332,6 @@ func optionArgCount(fs *flag.FlagSet, arg string) int {
 	}
 
 	return 2
-}
-
-// flagGiven reports whether a flag under any of names was actually given on the command
-// line. It distinguishes an explicit `-s 0` or `-c 0` (a rejected value the TUI warns
-// about) from an unset flag — the parsed value cannot, since both leave it at the flag's
-// 0 default — by asking the flag set which flags were set.
-func flagGiven(fs *flag.FlagSet, names ...string) bool {
-	given := false
-
-	fs.Visit(func(f *flag.Flag) {
-		given = given || slices.Contains(names, f.Name)
-	})
-
-	return given
 }
 
 // newService wires the application service to the real adapters (see newPorts). The

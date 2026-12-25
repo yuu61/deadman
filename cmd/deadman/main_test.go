@@ -3,12 +3,13 @@ package main
 import (
 	"errors"
 	"flag"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/colorprofile"
+
+	"github.com/yuu61/deadman/internal/application/config"
 )
 
 // -h/--help must surface [flag.ErrHelp] so main can exit 0 (success) rather than the
@@ -50,7 +51,8 @@ func TestParseArgsSingleDashLongForms(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if args.Display.Scale != 5 || args.Display.Cols != 2 || !args.Async || args.LogDir != "logs" {
+	want := []config.Setting{config.Scale(5), config.Split(2)}
+	if !slices.Equal(args.Display, want) || !args.Async || args.LogDir != "logs" {
 		t.Errorf("parseArgs = %+v, want scale 5, split 2, async and logs", args)
 	}
 }
@@ -92,8 +94,8 @@ func TestParseArgsScaleBlinkLog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if args.Display.Scale != 20 {
-		t.Errorf("Scale = %g, want 20", args.Display.Scale)
+	if !slices.Equal(args.Display, []config.Setting{config.Scale(20)}) {
+		t.Errorf("Display = %#v, want scale 20", args.Display)
 	}
 
 	if !args.Blink {
@@ -102,18 +104,6 @@ func TestParseArgsScaleBlinkLog(t *testing.T) {
 
 	if args.LogDir != "logs" {
 		t.Errorf("LogDir = %q, want logs", args.LogDir)
-	}
-}
-
-func TestParseArgsScaleFractional(t *testing.T) {
-	// A fractional -s is accepted (sub-ms scale); the flag parses as float64.
-	args, err := parseArgs([]string{"deadman.conf", "-s", "0.5"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if args.Display.Scale != 0.5 {
-		t.Errorf("Scale = %g, want 0.5", args.Display.Scale)
 	}
 }
 
@@ -172,128 +162,48 @@ func TestParseArgsTerminatorAndFlagValues(t *testing.T) {
 	}
 }
 
-func TestParseArgsSplit(t *testing.T) {
-	cases := []struct {
-		name string
-		args []string
-		want int
-	}{
-		{"short flag", []string{"-c", "2", "deadman.conf"}, 2},
-		{"long flag", []string{"--split", "3", "deadman.conf"}, 3},
-		{"after config", []string{"deadman.conf", "-c", "2"}, 2},
-		{"unset defaults to 0", []string{"deadman.conf"}, 0},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			args, err := parseArgs(c.args)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if args.Display.Cols != c.want {
-				t.Errorf("Cols = %d, want %d", args.Display.Cols, c.want)
-			}
-		})
-	}
-}
-
-func TestParseArgsGlyph(t *testing.T) {
-	cases := []struct {
-		name string
-		args []string
-		want string
-	}{
-		{"short flag", []string{"-g", "digit", "deadman.conf"}, "digit"},
-		{"long flag", []string{"--glyph=ascii", "deadman.conf"}, "ascii"},
-		{"after config", []string{"deadman.conf", "-g", "block"}, "block"},
-		{"explicit auto", []string{"-g", "auto", "deadman.conf"}, "auto"},
-		{"case-insensitive", []string{"-g", "DIGIT", "deadman.conf"}, "DIGIT"},
-		{"unset stays empty", []string{"deadman.conf"}, ""},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			args, err := parseArgs(c.args)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if args.Display.Glyph != c.want {
-				t.Errorf("Glyph = %q, want %q", args.Display.Glyph, c.want)
-			}
-		})
-	}
-}
-
-// An unknown -g value is a usage error, not a silent fallback: unlike the lenient
-// config directive, the operator typed it on this very invocation.
-func TestParseArgsGlyphRejectsUnknown(t *testing.T) {
-	// flag reports the error and usage on os.Stderr; keep the test output quiet.
-	orig := os.Stderr
-
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	os.Stderr = w
-
-	defer func() {
-		os.Stderr = orig
-		_ = w.Close()
-		_ = r.Close()
-	}()
-
-	for _, args := range [][]string{{"-g", "digits", "deadman.conf"}, {"--glyph", "", "deadman.conf"}} {
-		_, perr := parseArgs(args)
-		if perr == nil {
-			t.Errorf("parseArgs(%v) = nil error, want an unknown glyph set rejection", args)
-		}
-	}
-}
-
-// parseArgs records whether -s was given at all, which the TUI needs to warn about an
-// explicit but unusable value: an explicit `-s 0` and an unset -s both parse to 0, so
-// only fs.Visit can tell them apart.
-func TestParseArgsScaleSet(t *testing.T) {
-	cases := []struct {
-		name string
-		args []string
-		want bool
-	}{
-		{"unset", []string{"deadman.conf"}, false},
-		{"usable -s", []string{"-s", "5", "deadman.conf"}, true},
-		{"explicit zero -s", []string{"-s", "0", "deadman.conf"}, true},
-		{"explicit zero --scale", []string{"--scale=0", "deadman.conf"}, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			args, err := parseArgs(c.args)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if args.Display.ScaleSet != c.want {
-				t.Errorf("ScaleSet = %v, want %v", args.Display.ScaleSet, c.want)
-			}
-		})
-	}
-}
-
-// parseArgs records whether -c was given at all, for the same reason as -s.
-func TestParseArgsColsSet(t *testing.T) {
-	for args, want := range map[string]bool{
-		"deadman.conf":           false,
-		"-c 2 deadman.conf":      true,
-		"-c 0 deadman.conf":      true,
-		"--split=0 deadman.conf": true,
+// Each display option gives its setting, under either name and on either side of the
+// configfile, and an option not given gives none.
+func TestParseArgsDisplay(t *testing.T) {
+	for args, want := range map[string][]config.Setting{
+		"deadman.conf":                      nil,
+		"-s 5 deadman.conf":                 {config.Scale(5)},
+		"deadman.conf --scale=0.5":          {config.Scale(0.5)},
+		"-s 0.0001 deadman.conf":            {config.Scale(0.0001)},
+		"-s 1e6 deadman.conf":               {config.Scale(1e6)},
+		"-c 2 deadman.conf":                 {config.Split(2)},
+		"--split 3 deadman.conf":            {config.Split(3)},
+		"deadman.conf -c 0x10":              {config.Split(16)},
+		"-g digit deadman.conf":             {config.Glyph("digit")},
+		"--glyph=ascii deadman.conf":        {config.Glyph("ascii")},
+		"deadman.conf -g auto":              {config.Glyph("auto")},
+		"-g DIGIT deadman.conf":             {config.Glyph("DIGIT")},
+		"-c 2 -s 5 deadman.conf --scale 20": {config.Split(2), config.Scale(5), config.Scale(20)},
 	} {
 		got, err := parseArgs(strings.Fields(args))
-		if err != nil {
-			t.Fatal(err)
+		if err != nil || !slices.Equal(got.Display, want) {
+			t.Errorf("parseArgs(%q) = %#v, %v; want %#v", args, got.Display, err, want)
 		}
+	}
+}
 
-		if got.Display.ColsSet != want {
-			t.Errorf("%s: ColsSet = %v, want %v", args, got.Display.ColsSet, want)
+// An unusable display option is a usage error, whatever else is given: unlike a directive,
+// which falls back to the default, it was typed for this very run.
+func TestParseArgsRejectsUnusableDisplay(t *testing.T) {
+	for option, values := range map[string][]string{
+		"-s": {"0", "-5", "nan", "inf", "1e-300", "1e300", "5ms", ""},
+		"-c": {"0", "-3", "1.5", "two", "99999999999999999999", ""},
+		"-g": {"digits", ""},
+	} {
+		for _, value := range values {
+			for _, rest := range [][]string{nil, {"--check"}, {"--format"}, {option, "1"}} {
+				args := append([]string{"deadman.conf", option, value}, rest...)
+
+				_, err := parseArgs(args)
+				if err == nil || !strings.Contains(err.Error(), "flag "+option) {
+					t.Errorf("parseArgs(%q) error = %v, want one about %s", args, err, option)
+				}
+			}
 		}
 	}
 }
