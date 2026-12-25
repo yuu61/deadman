@@ -32,9 +32,10 @@ func (t Timeout) normalize(def time.Duration) (Timeout, error) {
 	// too, but how long that is, only the relay knows.
 	if d <= RelayPingWait {
 		return Timeout{}, fmt.Errorf(
-			"invalid timeout %s: want more than %s, the ping's own wait for a reply, plus the SSH login",
+			"invalid timeout %s: want more than %s, enough for the SSH login and the ping (default %s)",
 			d,
 			RelayPingWait,
+			def,
 		)
 	}
 

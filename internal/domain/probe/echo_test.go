@@ -207,6 +207,27 @@ func TestTimeoutMustOutlastThePing(t *testing.T) {
 	}
 }
 
+// The refusal names the default, which is the deadline that fits the relay's own ping:
+// Darwin's ping6 waits far longer than the others.
+func TestRefusedTimeoutNamesTheDefault(t *testing.T) {
+	for _, c := range []struct {
+		os   OS
+		addr string
+		want string
+	}{
+		{OSLinux, "192.0.2.1", "(default 5s)"},
+		{OSDarwin, "192.0.2.1", "(default 5s)"},
+		{OSDarwin, "2001:db8::1", "(default 15s)"},
+	} {
+		_, err := Compile(Spec{Addr: c.addr, Params: SSH{
+			Host: "r", OS: c.os, Timeout: TimeoutAfter(time.Second),
+		}})
+		if err == nil || !strings.HasSuffix(err.Error(), c.want) {
+			t.Errorf("%s %s: error %v, want one ending in %s", c.os, c.addr, err, c.want)
+		}
+	}
+}
+
 // A deadline does not change which path is monitored, so tuning it keeps the row's history
 // and log file.
 func TestTimeoutDoesNotChangeIdentity(t *testing.T) {
