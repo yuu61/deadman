@@ -18,6 +18,11 @@ import (
 // listenNativeEcho opens the socket itself rather than through x/net, whose sockets keep the
 // default buffers: BSD ones may be too small for a jumbo echo (growICMPSocketBuffers).
 func (p *icmpPinger) listenNativeEcho(dest *net.IPAddr) (*nativeEchoConn, error) {
+	index, err := nativeEchoInterface(p.source)
+	if err != nil {
+		return nil, err
+	}
+
 	fd, err := p.nativeEchoSocket(dest)
 	if err != nil {
 		return nil, err
@@ -26,15 +31,15 @@ func (p *icmpPinger) listenNativeEcho(dest *net.IPAddr) (*nativeEchoConn, error)
 	file := os.NewFile(uintptr(fd), "icmp-echo")
 	defer func() { discard(file.Close()) }()
 
-	conn, err := net.FilePacketConn(file)
-	if err != nil {
-		return nil, err
+	if dest.IP.To4() != nil && index != 0 {
+		err = bindIPv4Egress(fd, index)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	index, err := nativeEchoInterface(p.source)
+	conn, err := net.FilePacketConn(file)
 	if err != nil {
-		discard(conn.Close())
-
 		return nil, err
 	}
 
