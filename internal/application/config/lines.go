@@ -31,9 +31,10 @@ type Target struct {
 	Params probe.Params
 }
 
-// Malformed is a target line that describes no probe: an attribute where the address goes,
-// an unknown probe=, an attribute its method does not take, a repeated or empty attribute,
-// a value of the wrong syntax. Problem says which.
+// Malformed is a target line that describes no probe: a double quote left open, an
+// attribute where the address goes, a bare word after the address, an unknown probe=, an
+// attribute its method does not take, a repeated or empty attribute, a value of the wrong
+// syntax. Problem says which.
 type Malformed struct {
 	Name    string
 	Addr    string
@@ -51,15 +52,3 @@ func (ColumnBreak) line() {}
 func (Separator) line()   {}
 func (Target) line()      {}
 func (Malformed) line()   {}
-
-// Note is what the parser had to guess on one line, for the frontend to warn about
-// rather than fail silently: the bare words after the address it dropped (an unquoted
-// name with spaces, e.g. "Cloudflare via MGMT 1.1.1.1 ...", shifts real tokens here;
-// attributes are key=value), and whether a double quote was left open, so the rest of
-// the line was absorbed into a single field.
-type Note struct {
-	Name              string
-	Addr              string
-	Dropped           []string
-	UnterminatedQuote bool
-}

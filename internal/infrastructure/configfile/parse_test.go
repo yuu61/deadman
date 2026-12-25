@@ -3,6 +3,7 @@ package configfile
 import (
 	"math"
 	"net/netip"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,8 +37,8 @@ func TestParseBlankRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(cfg.Lines) != 4 || len(cfg.Notes) != 0 {
-		t.Fatalf("config = %+v, want three display blanks and one target without warnings", cfg)
+	if len(cfg.Lines) != 4 {
+		t.Fatalf("config = %+v, want three display blanks and one target", cfg)
 	}
 
 	for _, index := range []int{0, 1, 3} {
@@ -52,7 +53,7 @@ func TestParseBlankRows(t *testing.T) {
 }
 
 func TestParseBlankMarkerRequiresPhysicalLine(t *testing.T) {
-	for _, input := range []string{`"#blank"`, `"#bl""ank"`, `""#blank`, `"#blank`} {
+	for _, input := range []string{`"#blank"`, `"#bl""ank"`, `""#blank`} {
 		t.Run(input, func(t *testing.T) {
 			cfg, err := Parse(strings.NewReader(input + "\n"))
 			if err != nil {
@@ -71,10 +72,7 @@ func TestParseBlankMarkerRequiresPhysicalLine(t *testing.T) {
 }
 
 func TestParseSeparatorLabel(t *testing.T) {
-	for _, c := range []struct {
-		name, input, label string
-		unterminated       bool
-	}{
+	for _, c := range []struct{ name, input, label string }{
 		{name: "plain", input: "---"},
 		{name: "single dash", input: "- Routers", label: "Routers"},
 		{name: "words", input: "--- Congre Routers / Switches", label: "Congre Routers / Switches"},
@@ -85,7 +83,7 @@ func TestParseSeparatorLabel(t *testing.T) {
 		{name: "quoted marker", input: `--- "Group ;# 1"`, label: "Group ;# 1"},
 		{name: "literal hash", input: "--- # Routers", label: "# Routers"},
 		{name: "literal attribute", input: "--- probe=unknown", label: "probe=unknown"},
-		{name: "open quote", input: `--- "Routers / Switches`, label: "Routers / Switches", unterminated: true},
+		{name: "open quote", input: `--- "Routers / Switches`, label: "Routers / Switches"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg, err := Parse(strings.NewReader(c.input + "\nhost 192.0.2.1\n"))
@@ -99,15 +97,6 @@ func TestParseSeparatorLabel(t *testing.T) {
 
 			if s := target(t, cfg, 1); s.Name != "host" || s.Addr != "192.0.2.1" {
 				t.Errorf("target after separator = %+v", s)
-			}
-
-			if c.unterminated {
-				if len(cfg.Notes) != 1 || !cfg.Notes[0].UnterminatedQuote ||
-					len(cfg.Notes[0].Dropped) != 0 {
-					t.Errorf("want only an unterminated quote warning, got %+v", cfg.Notes)
-				}
-			} else if len(cfg.Notes) != 0 {
-				t.Errorf("separator label produced warnings: %+v", cfg.Notes)
 			}
 		})
 	}
@@ -207,8 +196,7 @@ func TestParseConfigNexthop(t *testing.T) {
 }
 
 func TestParseConfigResolveFamily(t *testing.T) {
-	// resolve_family= becomes the typed family of the direct parameters; it is not
-	// recorded in Dropped as an unknown attribute.
+	// resolve_family= becomes the typed family of the direct parameters.
 	cfg, err := Parse(strings.NewReader("web example.com resolve_family=ipv6\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -226,10 +214,6 @@ func TestParseConfigResolveFamily(t *testing.T) {
 			"ipv6",
 		)
 	}
-
-	if len(cfg.Notes) != 0 {
-		t.Errorf("Dropped = %v, want empty", cfg.Notes)
-	}
 }
 
 func TestParseConfigTCPResolveFamily(t *testing.T) {
@@ -242,16 +226,11 @@ func TestParseConfigTCPResolveFamily(t *testing.T) {
 	if tcp.Family != probe.FamilyIPv6 || tcp.Port != probe.PortNumber(53) {
 		t.Fatalf("TCP parameters = %+v", tcp)
 	}
-
-	if len(cfg.Notes) != 0 {
-		t.Errorf("Dropped = %v, want empty", cfg.Notes)
-	}
 }
 
 func TestParseConfigQUIC(t *testing.T) {
 	// The QUIC attributes (port/alpn/sni) become the typed QUIC parameters; verify= is
-	// boolean, so its spelling becomes the domain's verification policy. None is recorded
-	// in Dropped as unknown.
+	// boolean, so its spelling becomes the domain's verification policy.
 	cfg, err := Parse(
 		strings.NewReader("h 1.2.3.4 probe=quic port=8443 alpn=h3 sni=x verify=on\n"),
 	)
@@ -274,48 +253,58 @@ func TestParseConfigQUIC(t *testing.T) {
 			t.Errorf("quic=%+v", got)
 		}
 	}
+}
 
-	if len(cfg.Notes) != 0 {
-		t.Errorf("Dropped = %v, want empty (quic attrs must not be dropped)", cfg.Notes)
+// A word without "=" after the address is no attribute, so the line does not mean what it
+// spells: a name with spaces shifted the address, or an attribute lost its value. It is
+// refused for the first such word rather than probed without it.
+func TestParseConfigBareWord(t *testing.T) {
+	for _, c := range []struct{ line, addr, word string }{
+		{"Cloudflare via MGMT 1.1.1.1 probe=nexthop nexthop=10.98.38.9", "via", "MGMT"},
+		{"core sw 192.0.2.1", "sw", "192.0.2.1"},
+		{"jumbo 192.0.2.10 df size=8972", "192.0.2.10", "df"},
+		{`h 192.0.2.1 "two words" size=64`, "192.0.2.1", "two words"},
+		{`h 192.0.2.1 ""`, "192.0.2.1", ""},
+	} {
+		t.Run(c.line, func(t *testing.T) {
+			cfg, err := Parse(strings.NewReader(c.line + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			name, _, _ := strings.Cut(c.line, " ")
+
+			got := malformedLine(t, cfg, 0)
+			if got.Name != name || got.Addr != c.addr ||
+				!strings.HasPrefix(
+					got.Problem,
+					"unexpected word "+strconv.Quote(c.word)+" after the address",
+				) {
+				t.Errorf("line = %+v, want %q refused at %q", got, c.word, c.addr)
+			}
+		})
 	}
 }
 
-func TestParseConfigDroppedTokens(t *testing.T) {
-	// A name with spaces shifts real tokens past the address slot: this parses to
-	// name="Cloudflare", address="via", with "MGMT" and "1.1.1.1" unroutable and
-	// recorded in Dropped so the TUI can warn.
-	cfg, err := Parse(
-		strings.NewReader("Cloudflare via MGMT 1.1.1.1 probe=nexthop nexthop=10.98.38.9\n"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+// After an attribute, a bare word may be the rest of a password written with a space, so the
+// problem names the attribute and never the word.
+func TestParseConfigBareWordAfterAttributeIsNotQuoted(t *testing.T) {
+	for _, c := range []struct{ line, key string }{
+		{"jumbo 192.0.2.10 size=8972 df", "size"},
+		{"rt 192.0.2.1 probe=routeros relay=r username=admin password=pa df", "password"},
+		{"sw 192.0.2.2 probe=snmp relay=r community=my df size=64", "community"},
+		{`rt 192.0.2.1 password="pa ss" df`, "password"},
+	} {
+		cfg, err := Parse(strings.NewReader(c.line + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	s := target(t, cfg, 0)
-	if s.Name != "Cloudflare" || s.Addr != "via" {
-		t.Fatalf("name/addr = %q/%q, want Cloudflare/via", s.Name, s.Addr)
-	}
-
-	if got := strings.Join(noteOf(cfg, s.Name).Dropped, " "); got != "MGMT 1.1.1.1" {
-		t.Errorf("Dropped = %q, want %q", got, "MGMT 1.1.1.1")
-	}
-
-	// The recognized attribute still becomes its typed parameter.
-	if params[probe.Nexthop](t, s.Params).Gateway.String() != "10.98.38.9" {
-		t.Errorf(
-			"nexthop = %q, want 10.98.38.9",
-			params[probe.Nexthop](t, s.Params).Gateway.String(),
-		)
-	}
-
-	// A well-formed line drops nothing.
-	clean, err := Parse(strings.NewReader("host 1.2.3.4 probe=nexthop nexthop=10.0.0.1\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(clean.Notes) != 0 {
-		t.Errorf("clean line Dropped = %v, want empty", clean.Notes)
+		want := "unexpected word after attribute " + strconv.Quote(c.key) +
+			"; attributes are key=value, and a value with spaces needs double quotes"
+		if got := malformedLine(t, cfg, 0).Problem; got != want {
+			t.Errorf("%s: problem = %q, want %q", c.line, got, want)
+		}
 	}
 }
 
@@ -338,7 +327,7 @@ func TestParseConfigAttributeInAddressSlot(t *testing.T) {
 				Problem: "address is missing: found attribute " + strconv.Quote(key) +
 					" where the address goes",
 			}
-			if got := malformed(t, cfg, 0); got != want {
+			if got := malformedLine(t, cfg, 0); got != want {
 				t.Errorf("%s%s = %+v, want %+v", attr, rest, got, want)
 			}
 		}
@@ -358,8 +347,8 @@ func TestParseConfigAttributeInAddressSlot(t *testing.T) {
 }
 
 func TestParseConfigCommentTrailer(t *testing.T) {
-	// A ";#" trailer and everything after it is stripped — not left as stray
-	// tokens (which would otherwise trip the dropped-token warning).
+	// A ";#" trailer and everything after it is stripped — not left as bare words, which
+	// would refuse the line.
 	cfg, err := Parse(strings.NewReader("host 1.2.3.4 ;# trailing comment\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -368,10 +357,6 @@ func TestParseConfigCommentTrailer(t *testing.T) {
 	specs := cfg.Lines
 	if len(specs) != 1 || target(t, cfg, 0).Name != "host" || target(t, cfg, 0).Addr != "1.2.3.4" {
 		t.Fatalf("got %+v", specs)
-	}
-
-	if len(cfg.Notes) != 0 {
-		t.Errorf("comment text leaked into Dropped: %v", cfg.Notes)
 	}
 }
 
@@ -457,11 +442,6 @@ func TestParseConfigQuotedName(t *testing.T) {
 			params[probe.Nexthop](t, s.Params).Gateway.String(),
 		)
 	}
-
-	// A quoted name must not leave stray tokens.
-	if len(cfg.Notes) != 0 {
-		t.Errorf("quoted name produced Dropped tokens: %v", cfg.Notes)
-	}
 }
 
 func TestParseConfigUnicodeWhitespaceSeparator(t *testing.T) {
@@ -503,40 +483,33 @@ func TestParseConfigEmptyQuotedToken(t *testing.T) {
 		t.Fatalf("name/addr = %q/%q, want %q/%q", s.Name, s.Addr, "", "1.2.3.4")
 	}
 
-	if p := malformed(t, cfg, 1).Problem; !strings.Contains(p, `"key" needs a value`) {
+	if p := malformedLine(t, cfg, 1).Problem; !strings.Contains(p, `"key" needs a value`) {
 		t.Errorf(`key="" problem = %q, want an empty-value problem`, p)
 	}
 }
 
+// A missing closing quote absorbs the rest of the line into one field, so a target line is
+// refused for it, whatever the fields would otherwise read as. A directive keeps its value
+// and a separator its label: they stop no monitoring, and --check reports them.
 func TestParseConfigUnterminatedQuote(t *testing.T) {
-	// A missing closing quote absorbs the rest of the line into one field; the
-	// spec is flagged so the TUI can warn instead of silently mis-binding it.
-	cfg, err := Parse(
-		strings.NewReader("host 1.2.3.4 probe=ssh relay=jump os=Linux user=\"admin relay=jump\n"),
-	)
+	cfg, err := Parse(strings.NewReader(
+		"host 1.2.3.4 probe=ssh relay=jump os=Linux user=\"admin relay=jump\n" +
+			"h \"1.2.3.4 probe=quic\n\"#blank\nh 1.2.3.4 word \"open\n" +
+			"glyph \"ascii\n--- \"Routers / Switches\n",
+	))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	s := target(t, cfg, 0)
-	if !noteOf(cfg, s.Name).UnterminatedQuote {
-		t.Errorf("expected UnterminatedQuote=true: %+v", s)
+	want := []config.Line{
+		config.Malformed{Name: "host", Addr: "1.2.3.4", Problem: openQuoteProblem},
+		config.Malformed{Name: "h", Addr: "1.2.3.4 probe=quic", Problem: openQuoteProblem},
+		config.Malformed{Name: "#blank", Problem: openQuoteProblem},
+		config.Malformed{Name: "h", Addr: "1.2.3.4", Problem: openQuoteProblem},
+		config.Separator{Label: "Routers / Switches"},
 	}
-
-	if params[probe.SSH](t, s.Params).User != "admin relay=jump" {
-		t.Errorf("user = %q, want %q", params[probe.SSH](t, s.Params).User, "admin relay=jump")
-	}
-
-	// A well-formed line is not flagged.
-	ok, err := Parse(
-		strings.NewReader("host 1.2.3.4 probe=ssh relay=jump os=Linux user=\"admin\"\n"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(ok.Notes) != 0 {
-		t.Errorf("well-formed line wrongly flagged: %+v", ok.Lines[0])
+	if !reflect.DeepEqual(cfg.Lines, want) || cfg.Display.Glyph != "ascii" {
+		t.Errorf("config = %+v, want %+v and glyph ascii", cfg, want)
 	}
 }
 
@@ -561,10 +534,6 @@ func TestParseConfigQuotesInAttrAndLiteralSingleQuote(t *testing.T) {
 			params[probe.SSH](t, s.Params).User,
 			"a'b",
 		)
-	}
-
-	if len(cfg.Notes) != 0 {
-		t.Errorf("unexpected Dropped: %v", cfg.Notes)
 	}
 }
 
@@ -895,9 +864,9 @@ func target(t *testing.T, cfg config.Config, i int) config.Target {
 	return l
 }
 
-// malformed returns line i of cfg as a malformed line, failing the test when it is
+// malformedLine returns line i of cfg as a malformed line, failing the test when it is
 // another kind.
-func malformed(t *testing.T, cfg config.Config, i int) config.Malformed {
+func malformedLine(t *testing.T, cfg config.Config, i int) config.Malformed {
 	t.Helper()
 
 	if i >= len(cfg.Lines) {
@@ -910,18 +879,6 @@ func malformed(t *testing.T, cfg config.Config, i int) config.Malformed {
 	}
 
 	return l
-}
-
-// noteOf returns cfg's note on the line named name; the zero Note when the parser noted
-// nothing there.
-func noteOf(cfg config.Config, name string) config.Note {
-	for _, n := range cfg.Notes {
-		if n.Name == name {
-			return n
-		}
-	}
-
-	return config.Note{}
 }
 
 // A UTF-8 BOM (U+FEFF) on the first line — routinely emitted by Windows editors — must

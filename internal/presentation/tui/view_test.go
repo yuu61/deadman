@@ -366,32 +366,6 @@ func TestStructuralGatingMatchesRowFixedWidth(t *testing.T) {
 	}
 }
 
-// strayTokensLines is how an unquoted name with spaces parses — "Cloudflare via MGMT
-// 1.1.1.1 probe=nexthop nexthop=10.98.38.9" — and strayTokensNotes the parser's note on
-// the words it dropped.
-var (
-	strayTokensLines = []config.Line{config.Target{
-		Name:   "Cloudflare",
-		Addr:   "via",
-		Params: probe.Nexthop{Gateway: netip.MustParseAddr("10.98.38.9")},
-	}}
-	strayTokensNotes = []config.Note{
-		{Name: "Cloudflare", Addr: "via", Dropped: []string{"MGMT", "1.1.1.1"}},
-	}
-)
-
-func TestParseWarningShown(t *testing.T) {
-	// A name with spaces leaves stray tokens; the startup warning surfaces them.
-	m := newNotedModel(t, strayTokensLines, strayTokensNotes, testOptions{Scale: 10})
-
-	_, out := drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
-	for _, want := range []string{"ignored stray tokens", "MGMT 1.1.1.1"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("view missing parse warning %q\n---\n%s", want, out)
-		}
-	}
-}
-
 // A target that cannot be built never enters the session: its row shows its diagnostic and
 // a static failure, while the other rows keep being monitored.
 func TestRejectedTargetShowsStaticFailure(t *testing.T) {
@@ -409,20 +383,6 @@ func TestRejectedTargetShowsStaticFailure(t *testing.T) {
 	_, view := drive(t, m, tea.WindowSizeMsg{Width: 160, Height: 30})
 	if !strings.Contains(view, "source unsupported") || !strings.Contains(view, "X") {
 		t.Fatalf("missing static diagnostic: %s", view)
-	}
-}
-
-func TestUnterminatedQuoteWarningShown(t *testing.T) {
-	m := newNotedModel(
-		t,
-		[]config.Line{config.Target{Name: "host", Addr: "1.2.3.4", Params: probe.Direct{}}},
-		[]config.Note{{Name: "host", Addr: "1.2.3.4", UnterminatedQuote: true}},
-		testOptions{Scale: 10},
-	)
-
-	_, out := drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
-	if !strings.Contains(out, "unterminated quote") {
-		t.Errorf("view missing unterminated-quote warning\n---\n%s", out)
 	}
 }
 
@@ -1138,11 +1098,11 @@ func TestFixedHeaderLinesMatchesRender(t *testing.T) {
 	}
 
 	// A startup warning adds exactly one fixed line above the rows.
-	warned := newNotedModel(t, strayTokensLines, strayTokensNotes, testOptions{Scale: 10})
+	refused := config.Malformed{Name: "core", Addr: "sw", Problem: "unexpected word"}
+	warned := newModel(t, append(manySpecs(3), refused), testOptions{Scale: 10})
 
 	warned, out = drive(t, warned, tea.WindowSizeMsg{Width: 120, Height: 40})
-	// Match the VIA column (unique to the data row; the warning line also names the host).
-	if got, want := indexOfLine(out, "nexthop 10.98.38.9"), warned.fixedHeaderLines(); got != want {
+	if got, want := indexOfLine(out, "h000"), warned.fixedHeaderLines(); got != want {
 		t.Errorf(
 			"with a warning: first data row at %d, fixedHeaderLines() = %d\n---\n%s",
 			got,

@@ -33,7 +33,7 @@ func TestCheckReportsPhysicalLines(t *testing.T) {
 		{4, "port"},
 		{5, "not supported"},
 		{6, "duplicate attribute"},
-		{7, "bare words"},
+		{7, `unexpected word "extra"`},
 		{8, "unterminated"},
 		{9, "unterminated"},
 		{11, "address is required"},

@@ -72,8 +72,6 @@ func TestDiagnosticDetailsAndOrder(t *testing.T) {
 // line would wrap and push the title off the screen.
 func TestHeaderTextHasNoAmbiguousWidth(t *testing.T) {
 	lines := diagnosticLines([]monitoring.Diagnostic{
-		monitoring.UnterminatedQuote{Name: "a"},
-		monitoring.DroppedTokens{Name: "a", Addr: "192.0.2.1", Tokens: []string{"x"}},
 		monitoring.BuildFailures{Count: 2},
 		monitoring.DirectICMPUnavailable{Platform: probe.OSLinux},
 		monitoring.NexthopICMPUnavailable{Platform: probe.OSLinux},

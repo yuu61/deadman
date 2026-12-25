@@ -82,7 +82,7 @@ func (s *Service) reread(ctx context.Context) (rereadConfig, error) {
 }
 
 // build turns a config read into fresh monitored rows, table layout and metadata. The
-// warnings explain how lines were written and how targets can be probed on this host.
+// warnings explain how targets can be probed on this host and count the rejected lines.
 //
 // A target that cannot be built is NOT fatal: it becomes a rejected line that always
 // shows a failure, so one bad target does not stop the monitoring of all the others.
@@ -91,7 +91,7 @@ func (s *Service) reread(ctx context.Context) (rereadConfig, error) {
 func (s *Service) build(cfg config.Config) ([]entry, []Line, Loaded) {
 	rows, lines := s.buildRows(cfg)
 
-	warns := append(noteWarnings(cfg.Notes), probeWarnings(probeTargets(rows), s.ports.Host)...)
+	warns := probeWarnings(probeTargets(rows), s.ports.Host)
 	if n := countRejected(lines); n > 0 {
 		warns = append(warns, BuildFailures{Count: n})
 	}

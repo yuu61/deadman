@@ -23,8 +23,8 @@ type (
 	columnBreakLine struct{ label string }
 	// directiveLine is a display directive, its values read (see readDirective).
 	directiveLine struct{ readings []reading }
-	// separatorLine is a separator: its marker, then the words of its label.
-	separatorLine struct{ fields []string }
+	// separatorLine is a separator with its label.
+	separatorLine struct{ label string }
 	// targetLine is a target: its name, its address if written, then its attributes.
 	targetLine struct{ fields []string }
 )
@@ -63,7 +63,7 @@ func readLine(raw string) (written, bool) {
 	}
 
 	if reSeparator.MatchString(fields[0]) {
-		return separatorLine{fields: fields}, terminated
+		return separatorLine{label: strings.Join(fields[1:], " ")}, terminated
 	}
 
 	return targetLine{fields: fields}, terminated
