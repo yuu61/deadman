@@ -114,6 +114,12 @@ func unsentOffLinux(os probe.OS) bool { return os != probe.OSLinux && os != "and
 
 func unsentOnWindows(os probe.OS) bool { return os == probe.OSWindows }
 
+func unsentOnWindowsAndBSD(os probe.OS) bool {
+	return slices.Contains([]probe.OS{
+		probe.OSWindows, probe.OSFreeBSD, "netbsd", "openbsd", "dragonfly",
+	}, os)
+}
+
 // sendCases has every method, and every option whose support depends on the OS.
 func sendCases() []sendCase {
 	direct := func(d probe.Direct) probe.Spec { return probe.Spec{Addr: "192.0.2.1", Params: d} }
@@ -137,8 +143,38 @@ func sendCases() []sendCase {
 			sentEverywhere,
 		},
 		{
-			"direct source interface",
+			"direct source interface to IPv4",
 			direct(probe.Direct{Source: probe.SourceInterface("eth1")}),
+			unsentOnWindowsAndBSD,
+		},
+		{
+			"direct source interface to IPv6",
+			probe.Spec{
+				Addr:   "2001:db8::1",
+				Params: probe.Direct{Source: probe.SourceInterface("eth1")},
+			},
+			unsentOnWindows,
+		},
+		{
+			"direct source interface to a name",
+			probe.Spec{
+				Addr:   "service.example",
+				Params: probe.Direct{Source: probe.SourceInterface("eth1")},
+			},
+			unsentOnWindowsAndBSD,
+		},
+		{
+			"direct source interface to a name in IPv4",
+			probe.Spec{Addr: "service.example", Params: probe.Direct{
+				Source: probe.SourceInterface("eth1"), Family: probe.FamilyIPv4,
+			}},
+			unsentOnWindowsAndBSD,
+		},
+		{
+			"direct source interface to a name in IPv6",
+			probe.Spec{Addr: "service.example", Params: probe.Direct{
+				Source: probe.SourceInterface("eth1"), Family: probe.FamilyIPv6,
+			}},
 			unsentOnWindows,
 		},
 		{
@@ -171,7 +207,7 @@ func TestUnsendableOn(t *testing.T) {
 	// The last ones are GOOS values hostOS passes through, not names the domain knows.
 	oses := []probe.OS{
 		probe.OSLinux, probe.OSDarwin, probe.OSFreeBSD, probe.OSWindows,
-		"android", "netbsd", "openbsd", "illumos",
+		"android", "netbsd", "openbsd", "dragonfly", "illumos",
 	}
 
 	for _, c := range sendCases() {
