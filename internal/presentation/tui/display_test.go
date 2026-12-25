@@ -9,124 +9,106 @@ import (
 	"github.com/yuu61/deadman/internal/presentation/resultbar"
 )
 
-// TestResolveScale pins the effective scale: a usable -s wins, else a usable "scale"
-// directive, else the default; any unusable value is dropped rather than flattening
-// every bar. The directive arrives as written (the parser checks only that it is a
-// number), so the range rules are applied here.
-func TestResolveScale(t *testing.T) {
+// resolved is the preferences given options and directives resolve to where the terminal
+// draws the block elements.
+func resolved(given []config.Setting, d config.Display) viewPrefs {
+	return resolveDisplay(given, d, func() bool { return true })
+}
+
+// A given -s wins over the "scale" directive, which wins over the default. The directive
+// arrives as written (the parser checks only that it is a number), so an unusable one is
+// dropped here rather than flattening every bar.
+func TestResolveDisplayScale(t *testing.T) {
 	cases := []struct {
-		name     string
-		cli, cfg float64
-		want     float64
+		name  string
+		given []config.Setting
+		cfg   float64
+		want  float64
 	}{
-		{"cli explicit wins over config", 20, 5, 20},
-		{"config used when cli unset", 0, 5, 5},
-		{"cli used when config unset", 7, 0, 7},
-		{"sub-ms cli is honored", 0.5, 0, 0.5},
-		{"non-finite cli falls back to config", math.Inf(1), 5, 5},
-		{"nan cli falls back to config", math.NaN(), 5, 5},
-		{"out-of-range cli falls back to default", 1e-300, 0, resultbar.DefaultScale},
-		{"negative cfg falls back to default", 0, -3, resultbar.DefaultScale},
-		{"out-of-range cfg falls back to default", 0, 1e300, resultbar.DefaultScale},
-		{"non-finite cfg falls back to default", 0, math.Inf(1), resultbar.DefaultScale},
-		{"nan cfg falls back to default", 0, math.NaN(), resultbar.DefaultScale},
-		{"default when both unset", 0, 0, resultbar.DefaultScale},
+		{"given wins over config", []config.Setting{config.Scale(20)}, 5, 20},
+		{"given wins over an unusable config", []config.Setting{config.Scale(20)}, -3, 20},
+		{"the last given wins", []config.Setting{config.Scale(20), config.Scale(0.5)}, 5, 0.5},
+		{"config used when none is given", nil, 5, 5},
+		{"another option does not touch it", []config.Setting{config.Split(3)}, 5, 5},
+		{"negative config falls back to default", nil, -3, resultbar.DefaultScale},
+		{"out-of-range config falls back to default", nil, 1e300, resultbar.DefaultScale},
+		{"non-finite config falls back to default", nil, math.Inf(1), resultbar.DefaultScale},
+		{"nan config falls back to default", nil, math.NaN(), resultbar.DefaultScale},
+		{"default when neither is set", nil, 0, resultbar.DefaultScale},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := resolveScale(c.cli, c.cfg); got != c.want {
-				t.Errorf("resolveScale(%g, %g) = %g, want %g", c.cli, c.cfg, got, c.want)
+			if got := resolved(c.given, config.Display{Scale: c.cfg}).scale; got != c.want {
+				t.Errorf("scale = %g, want %g", got, c.want)
 			}
 		})
 	}
 }
 
-// An explicitly passed, unusable -s surfaces a warning while an unset or usable -s stays
-// silent. ScaleSet (from the flag layer) is what tells an explicit -s 0 from an unset
-// one. The warning omits the effective scale on purpose (it is rendered persistently
-// while ↑/↓ can change the live scale), so it names only the value and the window.
-func TestResolveDisplayScaleWarning(t *testing.T) {
+func TestResolveDisplayCols(t *testing.T) {
 	cases := []struct {
-		name     string
-		flags    Flags
-		wantWarn bool
+		name  string
+		given []config.Setting
+		cfg   int
+		want  int
 	}{
-		{"unset -s is silent", Flags{}, false},
-		{"usable -s is silent", Flags{Scale: 5, ScaleSet: true}, false},
-		{"explicit zero -s warns", Flags{Scale: 0, ScaleSet: true}, true},
-		{"negative -s warns", Flags{Scale: -5, ScaleSet: true}, true},
-		{"inf -s warns", Flags{Scale: math.Inf(1), ScaleSet: true}, true},
-		{"nan -s warns", Flags{Scale: math.NaN(), ScaleSet: true}, true},
-		{"out-of-range -s warns", Flags{Scale: 1e-300, ScaleSet: true}, true},
+		{"given wins over config", []config.Setting{config.Split(3)}, 2, 3},
+		{"config used when none is given", nil, 2, 2},
+		{"non-positive config falls back to one column", nil, -2, 1},
+		{"one column when neither is set", nil, 0, 1},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, warnings := resolveDisplay(c.flags, config.Display{}, nil)
-			if gotWarn := len(warnings) > 0; gotWarn != c.wantWarn {
-				t.Fatalf("warnings = %v, wantWarn=%v", warnings, c.wantWarn)
-			}
-
-			if c.wantWarn && !strings.Contains(warnings[0], "0.0001..1000000 ms") {
-				t.Errorf("warning %q does not name the usable window", warnings[0])
+			if got := resolved(c.given, config.Display{Cols: c.cfg}).cols; got != c.want {
+				t.Errorf("cols = %d, want %d", got, c.want)
 			}
 		})
 	}
 }
 
-func TestResolveCols(t *testing.T) {
-	cases := []struct {
-		name     string
-		cli, cfg int
-		want     int
-	}{
-		{"cli explicit wins over config", 3, 2, 3},
-		{"config used when cli unset", 0, 2, 2},
-		{"cli used when config unset", 2, 0, 2},
-		{"non-positive config falls back to one column", 0, -2, 1},
-		{"one column when both unset", 0, 0, 1},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := resolveCols(c.cli, c.cfg); got != c.want {
-				t.Errorf("resolveCols(%d, %d) = %d, want %d", c.cli, c.cfg, got, c.want)
-			}
-		})
-	}
-}
-
-// TestResolveGlyph pins the precedence (explicit CLI -g > config "glyph" > auto) and the
+// TestResolveDisplayGlyph pins the precedence (explicit CLI -g > config "glyph" > auto) and the
 // auto policy (block where the terminal can render it, else ascii). The probe must not
 // run when a set is named explicitly: it inspects the real terminal, so a spurious call
 // would make an explicit choice environment-dependent.
-func TestResolveGlyph(t *testing.T) {
+func TestResolveDisplayGlyph(t *testing.T) {
+	given := func(name string) []config.Setting { return []config.Setting{config.Glyph(name)} }
+
 	cases := []struct {
 		name      string
-		cli, cfg  string
+		given     []config.Setting
+		cfg       string
 		blockOK   bool
 		wantProbe bool
 		want      resultbar.Bar
 	}{
-		{"cli wins over config", "digit", "ascii", true, false, resultbar.BarDigit},
-		{"cli case-folds", "DIGIT", "", true, false, resultbar.BarDigit},
-		{"config used when cli unset", "", "digit", true, false, resultbar.BarDigit},
-		{"cli auto overrides config set", "auto", "digit", false, true, resultbar.BarASCII},
-		{"config auto probes", "", "auto", true, true, resultbar.BarBlock},
-		{"unknown config falls to auto", "", "bogus", false, true, resultbar.BarASCII},
-		{"unset probes: renderable", "", "", true, true, resultbar.BarBlock},
-		{"unset probes: not renderable", "", "", false, true, resultbar.BarASCII},
+		{"given wins over config", given("digit"), "ascii", true, false, resultbar.BarDigit},
+		{"given case-folds", given("DIGIT"), "", true, false, resultbar.BarDigit},
+		{"config used when none is given", nil, "digit", true, false, resultbar.BarDigit},
+		{
+			"given auto overrides config set",
+			given("auto"),
+			"digit",
+			false,
+			true,
+			resultbar.BarASCII,
+		},
+		{"config auto probes", nil, "auto", true, true, resultbar.BarBlock},
+		{"unknown config falls to auto", nil, "bogus", false, true, resultbar.BarASCII},
+		{"unset probes: renderable", nil, "", true, true, resultbar.BarBlock},
+		{"unset probes: not renderable", nil, "", false, true, resultbar.BarASCII},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			probed := false
-			got := resolveGlyph(c.cli, c.cfg, func() bool {
+			got := resolveDisplay(c.given, config.Display{Glyph: c.cfg}, func() bool {
 				probed = true
 
 				return c.blockOK
-			})
+			}).bar
 
 			if got != c.want {
-				t.Errorf("resolveGlyph(%q, %q, blockOK=%v) = %v, want %v",
-					c.cli, c.cfg, c.blockOK, got, c.want)
+				t.Errorf("glyph set %v over %q with blockOK=%v = %v, want %v",
+					c.given, c.cfg, c.blockOK, got, c.want)
 			}
 
 			if probed != c.wantProbe {
@@ -135,7 +117,7 @@ func TestResolveGlyph(t *testing.T) {
 		})
 	}
 
-	if got := resolveGlyph("", "", nil); got != resultbar.BarBlock {
+	if got := resolveGlyph("", nil); got != resultbar.BarBlock {
 		t.Errorf("auto without a terminal probe = %v, want block", got)
 	}
 }
@@ -147,35 +129,16 @@ func TestGlyphChoices(t *testing.T) {
 	}
 
 	for _, s := range []string{"auto", "AUTO", "block", "Digit"} {
-		err := CheckGlyph(s)
+		err := checkGlyph(s)
 		if err != nil {
-			t.Errorf("CheckGlyph(%q) = %v, want nil", s, err)
+			t.Errorf("checkGlyph(%q) = %v, want nil", s, err)
 		}
 	}
 
 	for _, s := range []string{"", "digits"} {
-		err := CheckGlyph(s)
+		err := checkGlyph(s)
 		if err == nil || !strings.Contains(err.Error(), GlyphChoices()) {
-			t.Errorf("CheckGlyph(%q) = %v, want an error naming the choices", s, err)
-		}
-	}
-}
-
-// An explicitly passed -c that is not a positive count is reported, like an unusable -s,
-// instead of being taken silently for an omitted one.
-func TestResolveDisplayColsWarning(t *testing.T) {
-	for _, c := range []struct {
-		flags    Flags
-		wantWarn bool
-	}{
-		{Flags{}, false},
-		{Flags{Cols: 2, ColsSet: true}, false},
-		{Flags{Cols: 0, ColsSet: true}, true},
-		{Flags{Cols: -3, ColsSet: true}, true},
-	} {
-		d, warnings := resolveDisplay(c.flags, config.Display{Cols: 2}, nil)
-		if gotWarn := len(warnings) > 0; gotWarn != c.wantWarn || d.cols != max(c.flags.Cols, 2) {
-			t.Errorf("%+v: warnings=%v cols=%d", c.flags, warnings, d.cols)
+			t.Errorf("checkGlyph(%q) = %v, want an error naming the choices", s, err)
 		}
 	}
 }
@@ -190,7 +153,7 @@ func TestPrecisionLabelIgnoresCase(t *testing.T) {
 // Every directive is validated against this layer's vocabulary: an unknown precision
 // label or a glyph name falls back, like an unusable number.
 func TestResolveDisplayDirectives(t *testing.T) {
-	d, _ := resolveDisplay(Flags{}, config.Display{
+	d := resolveDisplay(nil, config.Display{
 		Scale: 5, Precision: "ms.2", Glyph: "ascii", Cols: 2,
 		Columns: map[string]bool{"MIN": false},
 	}, nil)
@@ -199,8 +162,23 @@ func TestResolveDisplayDirectives(t *testing.T) {
 		t.Errorf("resolved = %+v, want the directives applied", d)
 	}
 
-	d, _ = resolveDisplay(Flags{}, config.Display{Precision: "ms.9"}, nil)
+	d = resolveDisplay(nil, config.Display{Precision: "ms.9"}, nil)
 	if d.precIdx != 0 {
 		t.Errorf("an unknown precision label resolved to mode %d, want ms", d.precIdx)
+	}
+}
+
+// The settings given leave the config's own directives as written: a reload compares them
+// with the file's next ones.
+func TestResolveDisplayKeepsTheDirectives(t *testing.T) {
+	d := config.Display{Columns: map[string]bool{"MIN": false}}
+
+	prefs := resolved([]config.Setting{config.Column{Key: "MAX"}, config.Scale(7)}, d)
+	if prefs.visible["MIN"] || prefs.visible["MAX"] || prefs.scale != 7 {
+		t.Errorf("resolved = %+v, want both columns hidden and scale 7", prefs)
+	}
+
+	if len(d.Columns) != 1 || d.Scale != 0 {
+		t.Errorf("directives changed to %+v", d)
 	}
 }

@@ -467,14 +467,13 @@ func TestFailedReloadKeepsTheConfigWarnings(t *testing.T) {
 }
 
 // The failure answers the operator's key press, so a header too short for every warning
-// still shows it, whatever the flags and the config have to say.
+// still shows it, whatever the config has to say.
 func TestFailedReloadIsShownOnAShortTerminal(t *testing.T) {
 	// Up to eight rows leave the warnings a single line.
 	for height := nonWarnLines + 1; height <= 12; height++ {
 		m := sizedModel(t, 3, testOptions{Scale: 10}, 160, height)
-		m.flagWarns = []string{"flag 0", "flag 1"}
 
-		for i := range 10 {
+		for i := range 12 {
 			m.configWarns = append(m.configWarns, fmt.Sprintf("warning %d", i))
 		}
 

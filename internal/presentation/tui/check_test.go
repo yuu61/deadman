@@ -37,3 +37,11 @@ func TestCheckSetting(t *testing.T) {
 		}
 	}
 }
+
+// The bounds read as plain decimals, and a refused value names what it should have been.
+func TestCheckSettingNamesTheScaleWindow(t *testing.T) {
+	err := CheckSetting(config.Scale(0))
+	if err == nil || err.Error() != "scale must be between 0.0001 and 1000000 ms" {
+		t.Errorf("CheckSetting(scale 0) = %v", err)
+	}
+}

@@ -2,22 +2,24 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/presentation/resultbar"
 )
 
-// CheckSetting validates one explicitly written display value against the same
-// registries and bounds used by the TUI. It does not query the terminal.
+// CheckSetting validates one explicitly written display value, a directive's or an option's,
+// against the same registries and bounds used by the TUI. It does not query the terminal.
 func CheckSetting(setting config.Setting) error {
 	switch value := setting.(type) {
 	case config.Scale:
 		if !resultbar.ValidScale(float64(value)) {
+			// Plain decimals: %g would write the upper bound as 1e+06.
 			return fmt.Errorf(
-				"scale must be between %g and %g ms",
-				resultbar.MinScale,
-				resultbar.MaxScale,
+				"scale must be between %s and %s ms",
+				strconv.FormatFloat(resultbar.MinScale, 'f', -1, 64),
+				strconv.FormatFloat(resultbar.MaxScale, 'f', -1, 64),
 			)
 		}
 	case config.Split:
@@ -27,7 +29,7 @@ func CheckSetting(setting config.Setting) error {
 	case config.Precision:
 		return checkPrecision(string(value))
 	case config.Glyph:
-		return CheckGlyph(string(value))
+		return checkGlyph(string(value))
 	case config.SeparatorBlank:
 		// Both boolean values are valid; monitoring builds the static display rows.
 		return nil

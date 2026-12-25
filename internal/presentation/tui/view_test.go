@@ -1270,30 +1270,6 @@ func TestSpinnerHandlesCounterOverflow(t *testing.T) {
 	}
 }
 
-// TestFlagWarningsSurface confirms a warning about a command-line flag (an unusable -s)
-// is rendered (with the "! " prefix) ahead of the rows, like the per-target startup
-// warnings, and that it survives a reload: the rejected flag it describes is still in
-// force, so a reload that regenerates the config warnings must re-prepend the flag ones.
-func TestFlagWarningsSurface(t *testing.T) {
-	specs := []config.Line{
-		config.Target{Name: "h", Addr: "1.2.3.4", Params: probe.Direct{}},
-	}
-
-	m := newModel(t, specs, testOptions{Scale: -1})
-
-	const want = "! -s -1 ignored"
-
-	m, out := drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
-	if !strings.Contains(out, want) {
-		t.Errorf("a flag warning should render with a '! ' prefix\n---\n%s", out)
-	}
-
-	_, out = drive(t, m, reloadMsg{})
-	if !strings.Contains(out, want) {
-		t.Errorf("a flag warning should survive a reload\n---\n%s", out)
-	}
-}
-
 // A pseudo-version from go build is long; a narrow terminal clips the host facts, not the
 // version, and the async spinner stays.
 func TestTitleKeepsWholeVersion(t *testing.T) {

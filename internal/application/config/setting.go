@@ -34,3 +34,27 @@ func (Precision) setting()      {}
 func (Glyph) setting()          {}
 func (SeparatorBlank) setting() {}
 func (Column) setting()         {}
+
+// Set records a written setting, which overrides an earlier one of the same kind.
+func (d *Display) Set(setting Setting) {
+	switch value := setting.(type) {
+	case Scale:
+		d.Scale = float64(value)
+	case Split:
+		d.Cols = int(value)
+	case Precision:
+		d.Precision = string(value)
+	case Glyph:
+		d.Glyph = string(value)
+	case SeparatorBlank:
+		d.SeparatorBlank = bool(value)
+	case Column:
+		if d.Columns == nil {
+			d.Columns = make(map[string]bool)
+		}
+
+		d.Columns[value.Key] = value.Visible
+	default:
+		panic("unhandled display setting")
+	}
+}
