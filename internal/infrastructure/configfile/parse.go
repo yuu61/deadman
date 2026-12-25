@@ -256,13 +256,10 @@ func parseTarget(fields []string) config.Line {
 func parseAttributes(fields []string) (map[string]string, string) {
 	attrs := map[string]string{}
 
-	for _, kv := range fields {
+	for i, kv := range fields {
 		key, value, ok := strings.Cut(kv, "=")
 		if !ok {
-			return nil, fmt.Sprintf(
-				"unexpected word %q after the address; attributes are key=value, "+
-					"and a name with spaces needs double quotes", kv,
-			)
+			return nil, bareWordProblem(fields[:i], kv)
 		}
 
 		if _, duplicate := attrs[key]; duplicate {
@@ -277,6 +274,25 @@ func parseAttributes(fields []string) (map[string]string, string) {
 	}
 
 	return attrs, ""
+}
+
+// bareWordProblem says where word, a field without a "=", follows the attributes before it.
+// After an attribute it is not quoted: it may be the rest of a password written with a
+// space, and --check's output ends up in logs.
+func bareWordProblem(before []string, word string) string {
+	if len(before) == 0 {
+		return fmt.Sprintf(
+			"unexpected word %q after the address; attributes are key=value, "+
+				"and a name with spaces needs double quotes", word,
+		)
+	}
+
+	key, _, _ := strings.Cut(before[len(before)-1], "=")
+
+	return fmt.Sprintf(
+		"unexpected word after attribute %q; attributes are key=value, "+
+			"and a value with spaces needs double quotes", key,
+	)
 }
 
 // Load opens and parses the config file at path. Its errors are the file's open and

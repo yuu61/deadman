@@ -262,7 +262,7 @@ func TestParseConfigBareWord(t *testing.T) {
 	for _, c := range []struct{ line, addr, word string }{
 		{"Cloudflare via MGMT 1.1.1.1 probe=nexthop nexthop=10.98.38.9", "via", "MGMT"},
 		{"core sw 192.0.2.1", "sw", "192.0.2.1"},
-		{"jumbo 192.0.2.10 size=8972 df", "192.0.2.10", "df"},
+		{"jumbo 192.0.2.10 df size=8972", "192.0.2.10", "df"},
 		{`h 192.0.2.1 "two words" size=64`, "192.0.2.1", "two words"},
 		{`h 192.0.2.1 ""`, "192.0.2.1", ""},
 	} {
@@ -283,6 +283,28 @@ func TestParseConfigBareWord(t *testing.T) {
 				t.Errorf("line = %+v, want %q refused at %q", got, c.word, c.addr)
 			}
 		})
+	}
+}
+
+// After an attribute, a bare word may be the rest of a password written with a space, so the
+// problem names the attribute and never the word.
+func TestParseConfigBareWordAfterAttributeIsNotQuoted(t *testing.T) {
+	for _, c := range []struct{ line, key string }{
+		{"jumbo 192.0.2.10 size=8972 df", "size"},
+		{"rt 192.0.2.1 probe=routeros relay=r username=admin password=pa df", "password"},
+		{"sw 192.0.2.2 probe=snmp relay=r community=my df size=64", "community"},
+		{`rt 192.0.2.1 password="pa ss" df`, "password"},
+	} {
+		cfg, err := Parse(strings.NewReader(c.line + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := "unexpected word after attribute " + strconv.Quote(c.key) +
+			"; attributes are key=value, and a value with spaces needs double quotes"
+		if got := malformedLine(t, cfg, 0).Problem; got != want {
+			t.Errorf("%s: problem = %q, want %q", c.line, got, want)
+		}
 	}
 }
 
