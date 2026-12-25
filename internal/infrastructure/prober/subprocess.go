@@ -280,16 +280,18 @@ func (p *subprocessPinger) sourceArgs() []string {
 // finds first (Linux and FreeBSD), so resolve_family holds; macOS's ping is IPv4 only. An
 // IPv4 literal needs no -4, which leaves it to relays whose ping predates the flag.
 func pingCommand(family probe.Family, pingOS probe.OS, named bool) []string {
+	milliseconds := strconv.FormatInt(probe.RelayPingWait.Milliseconds(), 10)
+
 	switch {
 	case pingOS == probe.OSDarwin && family == probe.FamilyIPv6:
 		return []string{cmdPing6, "-c", "1"}
 	case pingOS == probe.OSDarwin:
-		return []string{cmdPing, "-c", "1", "-W", "1000"}
+		return []string{cmdPing, "-c", "1", "-W", milliseconds}
 	}
 
-	wait := "1"
+	wait := pingWaitSeconds()
 	if pingOS == probe.OSFreeBSD {
-		wait = "1000"
+		wait = milliseconds
 	}
 
 	cmd := []string{cmdPing}
@@ -305,6 +307,9 @@ func pingCommand(family probe.Family, pingOS probe.OS, named bool) []string {
 
 	return append(cmd, "-c", "1", "-W", wait)
 }
+
+// pingWaitSeconds is the ping's reply wait for the options that take seconds.
+func pingWaitSeconds() string { return strconv.Itoa(int(probe.RelayPingWait.Seconds())) }
 
 // parsePingResult also reads stderr: a send failure is not an unanswered echo, even
 // when the ping summary counts the attempted send as a transmitted packet.
