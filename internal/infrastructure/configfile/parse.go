@@ -5,8 +5,9 @@
 // key=value..." line is split into fields on whitespace. A field may be wrapped in
 // double quotes to include spaces — most usefully the name ("My Host" 1.2.3.4) —
 // and the quotes are removed. A lone "#blank" requests an empty display row, and
-// "#pane [description]" marks where a split column begins. A name
-// matching ^-+$ denotes a visual separator; its remaining fields form the label.
+// "#pane [description]" marks where a split column begins. A first field that is a
+// directive's keyword or matches ^-+$ (a visual separator, whose remaining fields form the
+// label) makes the line that; one that opens with a double quote is always a target's name.
 package configfile
 
 import (
@@ -16,7 +17,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 	"unicode"
 
@@ -27,8 +27,6 @@ const (
 	blankMarker       = "#blank"
 	columnBreakMarker = "#pane"
 )
-
-var reSeparator = regexp.MustCompile(`^-+$`)
 
 // errUnknownBool reports a word that is neither a truthy nor a falsy spelling.
 var errUnknownBool = errors.New("configfile: unrecognized boolean word")
@@ -55,43 +53,49 @@ func Parse(r io.Reader) (config.Config, error) {
 	cfg := config.Config{Display: config.Display{Columns: map[string]bool{}}}
 
 	err := scanLines(r, func(_ int, raw string) {
-		if isBlankMarker(raw) {
+		line, terminated := readLine(raw)
+
+		switch l := line.(type) {
+		case emptyLine:
+			// Nothing to show.
+		case blankLine:
 			cfg.Lines = append(cfg.Lines, config.Blank{})
+		case columnBreakLine:
+			cfg.Lines = append(cfg.Lines, config.ColumnBreak{Label: l.label})
+		case directiveLine:
+			applyReadings(&cfg.Display, l.readings)
+		case separatorLine:
+			cfg.Lines = append(cfg.Lines, config.Separator{Label: strings.Join(l.fields[1:], " ")})
+			cfg.Notes = appendNote(cfg.Notes, newNote(l.fields, !terminated))
+		case targetLine:
+			note := newNote(l.fields, !terminated)
+			target, dropped := parseTarget(l.fields)
+			note.Dropped = dropped
 
-			return
-		}
-
-		if label, ok := columnBreakLabel(raw); ok {
-			cfg.Lines = append(cfg.Lines, config.ColumnBreak{Label: label})
-
-			return
-		}
-
-		line := strings.ReplaceAll(raw, "\t", " ")
-		line = stripComment(line)
-
-		fields, terminated := tokenize(line)
-		if len(fields) == 0 {
-			return
-		}
-
-		if readings, ok := readDirective(fields[0], fields[1:]); ok {
-			applyReadings(&cfg.Display, readings)
-
-			return
-		}
-
-		target, note := parseTarget(fields)
-		note.UnterminatedQuote = !terminated
-
-		cfg.Lines = append(cfg.Lines, target)
-
-		if note.UnterminatedQuote || len(note.Dropped) > 0 {
-			cfg.Notes = append(cfg.Notes, note)
+			cfg.Lines = append(cfg.Lines, target)
+			cfg.Notes = appendNote(cfg.Notes, note)
+		default:
+			panic("unhandled config line")
 		}
 	})
 
 	return cfg, err
+}
+
+// newNote starts the note on the line of fields.
+func newNote(fields []string, unterminatedQuote bool) config.Note {
+	return config.Note{
+		Name: fields[0], Addr: addrOf(fields), UnterminatedQuote: unterminatedQuote,
+	}
+}
+
+// appendNote adds the note on a line to notes if there is something to note.
+func appendNote(notes []config.Note, note config.Note) []config.Note {
+	if !note.UnterminatedQuote && len(note.Dropped) == 0 {
+		return notes
+	}
+
+	return append(notes, note)
 }
 
 // scanLines shares physical line numbering, CRLF handling and the scanner's size
@@ -217,21 +221,20 @@ func tokenize(line string) ([]string, bool) {
 	return tokens, !inQuote
 }
 
-// parseTarget reads the whitespace-split fields of one non-directive config line into its
-// line, and the note on what the parser had to guess there (the caller adds whether a
-// quote was left open).
-func parseTarget(fields []string) (config.Line, config.Note) {
-	note := config.Note{Name: fields[0]}
-	if len(fields) > 1 {
-		note.Addr = fields[1]
+// addrOf is the address of a target line of fields, "" if not written.
+func addrOf(fields []string) string {
+	if len(fields) < 2 {
+		return ""
 	}
 
-	if reSeparator.MatchString(note.Name) {
-		return config.Separator{Label: strings.Join(fields[1:], " ")}, note
-	}
+	return fields[1]
+}
 
+// parseTarget reads the fields of a target line into its line, and the bare words it
+// dropped there.
+func parseTarget(fields []string) (config.Line, []string) {
+	name, addr := fields[0], addrOf(fields)
 	attrs, dropped, problem := parseAttributes(fields[min(2, len(fields)):])
-	note.Dropped = dropped
 
 	params, err := parseProbe(attrs)
 	if problem == "" && err != nil {
@@ -239,10 +242,10 @@ func parseTarget(fields []string) (config.Line, config.Note) {
 	}
 
 	if problem != "" {
-		return config.Malformed{Name: note.Name, Addr: note.Addr, Problem: problem}, note
+		return config.Malformed{Name: name, Addr: addr, Problem: problem}, dropped
 	}
 
-	return config.Target{Name: note.Name, Addr: note.Addr, Params: params}, note
+	return config.Target{Name: name, Addr: addr, Params: params}, dropped
 }
 
 // parseAttributes collects a target line's key=value fields, and the bare words (no "=")

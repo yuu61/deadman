@@ -180,6 +180,7 @@ linters:
         - ^github\.com/yuu61/deadman/internal/domain/probe\.(Params|Pinger)$
         - ^github\.com/yuu61/deadman/internal/application/config\.Line$
         - ^github\.com/yuu61/deadman/internal/application/config\.Setting$
+        - ^github\.com/yuu61/deadman/internal/infrastructure/configfile\.written$
         - ^github\.com/yuu61/deadman/internal/infrastructure/prober\.(echoFamily|linkTransport|replyWaiter)$
         - ^golang\.org/x/sys/unix\.Sockaddr$
         - ^charm\.land/bubbletea/v2\.Model$

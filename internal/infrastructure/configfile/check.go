@@ -3,7 +3,6 @@ package configfile
 import (
 	"errors"
 	"io"
-	"strings"
 
 	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -22,16 +21,7 @@ func Check(r io.Reader, checkSetting func(config.Setting) error) ([]Diagnostic, 
 	var diagnostics []Diagnostic
 
 	err := scanLines(r, func(number int, raw string) {
-		if _, split := columnBreakLabel(raw); split {
-			return
-		}
-
-		if isBlankMarker(raw) {
-			return
-		}
-
-		line := stripComment(strings.ReplaceAll(raw, "\t", " "))
-		for _, problem := range checkLine(line, checkSetting) {
+		for _, problem := range checkLine(raw, checkSetting) {
 			diagnostics = append(diagnostics, Diagnostic{Line: number, Problem: problem.Error()})
 		}
 	})
@@ -39,28 +29,29 @@ func Check(r io.Reader, checkSetting func(config.Setting) error) ([]Diagnostic, 
 	return diagnostics, err
 }
 
-func checkLine(line string, checkSetting func(config.Setting) error) []error {
-	fields, terminated := tokenize(line)
+func checkLine(raw string, checkSetting func(config.Setting) error) []error {
+	line, terminated := readLine(raw)
 	if !terminated {
 		return []error{errors.New("unterminated double quote")}
 	}
 
-	if len(fields) == 0 {
-		return nil
+	switch l := line.(type) {
+	case directiveLine:
+		return checkReadings(l.readings, checkSetting)
+	case targetLine:
+		return checkTarget(l.fields)
+	case emptyLine, blankLine, columnBreakLine, separatorLine:
+		return nil // Nothing in these can be wrong.
+	default:
+		panic("unhandled config line")
 	}
-
-	if readings, ok := readDirective(fields[0], fields[1:]); ok {
-		return checkReadings(readings, checkSetting)
-	}
-
-	return checkTarget(fields)
 }
 
 func checkTarget(fields []string) []error {
-	line, note := parseTarget(fields)
+	line, dropped := parseTarget(fields)
 
 	var problems []error
-	if len(note.Dropped) > 0 {
+	if len(dropped) > 0 {
 		problems = append(
 			problems,
 			errors.New("unexpected bare words after address; expected key=value attributes"),
