@@ -76,6 +76,32 @@ func TestBSDNativeEchoLoopback(t *testing.T) {
 	}
 }
 
+// An IPv6 echo names its interface in the control message alone, on every BSD: the socket
+// binding is IPv4's (bindIPv4Egress), and would end each probe here with an error.
+func TestBSDNativeIPv6EchoByInterface(t *testing.T) {
+	const address = "::1"
+
+	for _, privileged := range []bool{false, true} {
+		t.Run("raw="+strconv.FormatBool(privileged), func(t *testing.T) {
+			direct := probe.Direct{Source: probe.SourceInterface("lo0")}
+			p := &icmpPinger{
+				dest:       compiled(t, probe.Spec{Addr: address, Params: direct}).Destination(),
+				source:     direct.Source,
+				privileged: privileged,
+				echo:       probe.EchoOptions{Size: probe.PayloadBytes(probe.DirectPayloadSize)},
+			}
+
+			discard(
+				unix.Close(openBSDTestEchoSocket(t, p, address)),
+			) // skips without the privilege.
+
+			if result := p.sendNativeEcho(t.Context()); !result.IsSuccess() {
+				t.Errorf("loopback by lo0: %+v", result)
+			}
+		})
+	}
+}
+
 func openBSDTestEchoSocket(t *testing.T, p *icmpPinger, address string) int {
 	t.Helper()
 
