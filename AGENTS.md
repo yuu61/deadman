@@ -13,7 +13,8 @@ docs/ にあり、ここでは繰り返さない。ここに書くのは、作�
 - **リントの指摘**: 構造で直す。`//nolint`・`// #nosec` は理由を付けた本当の例外だけにし、同じルールの抑止が
   増えるなら `.golangci.yml` を調整する。リンター全体を外す前に、`exclusions.rules`（path・text）や設定で範囲を
   狭める。外してよいのは、golangci-lint が非推奨にした旧版と、理由を書いた例外だけ。
-  prober で best-effort な呼び出しのエラーを捨てるときは、`discard(...)` で明示する。
+- **エラーを捨てる場所**: 捨ててよいのは prober の best-effort な呼び出しだけで、`discard(...)` で明示する。
+  この関数をほかのパッケージに置かない。引数に渡したエラーは errcheck が報告しないので、lint では気付けない。
 - **コミット**: Conventional Commits（type は英語、件名と本文は日本語）。
 
 ## 修正の方針
