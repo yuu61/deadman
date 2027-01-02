@@ -77,7 +77,7 @@ func TestAsyncResultsShareOneUpdate(t *testing.T) {
 	const rows = 40
 
 	m, _ := pacedModel(t, rows, testOptions{Async: true})
-	m, cmd := updateModel(t, m, m.Init()())
+	m, cmd := updateModel(t, m, m.inbox.command(m.session.Start())())
 
 	probes, ok := cmd().(tea.BatchMsg)
 	if !ok || len(probes) != rows {
@@ -119,7 +119,7 @@ func TestSequentialRoundKeepsItsPace(t *testing.T) {
 	const rows = 3
 
 	m, waits := pacedModel(t, rows, testOptions{})
-	cmd := m.Init()
+	cmd := m.inbox.command(m.session.Start())
 
 	for round := range 2 {
 		m, cmd = updateModel(t, m, cmd()) // the round starts.

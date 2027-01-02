@@ -456,6 +456,50 @@ func TestSessionSpacesSequentialProbes(t *testing.T) {
 	}
 }
 
+// A result keeps when its probe was sent, not when it came back: the whole round's start in a
+// parallel one, so that its rows agree, and the row's own turn in a sequential one.
+func TestResultsKeepWhenTheirProbeWasSent(t *testing.T) {
+	for _, async := range []bool{true, false} {
+		s, _ := pacedSession(
+			t,
+			async,
+			config.Target{Name: "a", Addr: "192.0.2.1", Params: probe.Direct{}},
+			config.Target{Name: "b", Addr: "192.0.2.2", Params: probe.Direct{}},
+		)
+
+		begin := time.Now()
+		at := begin
+
+		// update feeds a task's event back a second after the last one.
+		update := func(task Task) []Task {
+			at = at.Add(time.Second)
+
+			return s.Update(mustEvent(t, task), at).Tasks
+		}
+
+		tasks := update(s.Start())
+		want := []time.Duration{time.Second, time.Second}
+
+		if async {
+			update(tasks[0])
+			update(tasks[1])
+		} else {
+			want = []time.Duration{2 * time.Second, 4 * time.Second}
+
+			for range 2 {
+				tasks = update(tasks[0]) // the row's turn.
+				tasks = update(tasks[0]) // its result.
+			}
+		}
+
+		for i, row := range monitoredRows(s.Table()) {
+			if got := row.Target.SentAt(0).Sub(begin); got != want[i] {
+				t.Errorf("async=%v: row %d was sent at %v, want %v", async, i, got, want[i])
+			}
+		}
+	}
+}
+
 // A parallel round starts once a second, counted from the start of the previous round:
 // the time its probes took is subtracted, and a round slower than a second is followed
 // at once rather than after another full second.

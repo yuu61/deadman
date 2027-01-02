@@ -57,6 +57,7 @@ func TestDirectivesReadOneSettingForParseAndCheck(t *testing.T) {
 		"split":           {"3", config.Split(3)},
 		"glyph":           {"digit", config.Glyph("digit")},
 		"compact_header":  {"on", config.CompactHeader(true)},
+		"timeline":        {"on", config.Timeline(true)},
 		"separator_blank": {"on", config.SeparatorBlank(true)},
 	}
 

@@ -47,6 +47,7 @@ type Model struct {
 
 	opts        Options
 	hostInfo    string
+	now         time.Time       // the time the header shows (see clockMsg).
 	fileColumns map[string]bool // the columns set by the config being monitored (see showReload).
 	configWarns []string        // warnings about the config being monitored (e.g. rp_filter).
 	reloadWarns []string        // why the latest reload could not read the config; empty once one is applied.
@@ -86,6 +87,7 @@ func New(session *monitoring.Session, loaded monitoring.Loaded, opts Options) Mo
 		async:       session.Async(),
 		opts:        opts,
 		hostInfo:    formatHostInfo(opts.Hostname, opts.HostAddress),
+		now:         time.Now(),
 		fileColumns: displayOf(loaded.Display).columns,
 		configWarns: diagnosticLines(loaded.Warnings),
 	}
@@ -110,9 +112,17 @@ func formatHostInfo(host, address string) string {
 // Session.Reload directly).
 type reloadMsg struct{}
 
-// Init starts the first ping round immediately.
+// clockMsg is the time as a second begins.
+type clockMsg time.Time
+
+// nextSecond waits for the next second of the clock.
+func nextSecond() tea.Cmd {
+	return tea.Every(time.Second, func(t time.Time) tea.Msg { return clockMsg(t) })
+}
+
+// Init starts the first ping round immediately, and the header's clock.
 func (m Model) Init() tea.Cmd {
-	return m.inbox.command(m.session.Start())
+	return tea.Batch(m.inbox.command(m.session.Start()), nextSecond())
 }
 
 // Update is the Elm-style state transition. Whatever a message changed, the layout follows
@@ -141,6 +151,10 @@ func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 		return m.handleColorProfile(msg.Profile)
 	case tea.BackgroundColorMsg:
 		return m.handleBackground(msg), nil
+	case clockMsg:
+		m.now = time.Time(msg)
+
+		return m, nextSecond()
 	case reloadMsg:
 		return m, m.inbox.command(m.session.Reload())
 	case eventsReady:

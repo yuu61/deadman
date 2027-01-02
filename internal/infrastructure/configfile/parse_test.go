@@ -640,6 +640,7 @@ func TestParseSwitches(t *testing.T) {
 	for keyword, to := range map[string]func(on bool) config.Setting{
 		"separator_blank": func(on bool) config.Setting { return config.SeparatorBlank(on) },
 		"compact_header":  func(on bool) config.Setting { return config.CompactHeader(on) },
+		"timeline":        func(on bool) config.Setting { return config.Timeline(on) },
 	} {
 		for values, want := range map[string][]config.Setting{
 			"on":             {to(true)},

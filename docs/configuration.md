@@ -34,7 +34,7 @@ split 2
 | 区切り行 | `-` だけでできた語（`---` など）で始める。一覧に区切り線を引き、後ろのコメントを線の中に表示する（`--- Routers / Switches`） |
 | 表示用の空行 | 前後の空白を除いて `#blank` とだけ書く（大文字小文字を区別しない）。一覧に空行を 1 行挿入する |
 | 段組みの区切り | `#pane [説明文]`。分割時に次の列を始める。説明文は省略できる |
-| ディレクティブ行 | 最初の語が `columns` / `scale` / `precision` / `split` / `glyph` / `compact_header` / `separator_blank`（大文字小文字を区別しない）。[ディレクティブ](#ディレクティブ)を参照 |
+| ディレクティブ行 | 最初の語が `columns` / `scale` / `precision` / `split` / `glyph` / `compact_header` / `timeline` / `separator_blank`（大文字小文字を区別しない）。[ディレクティブ](#ディレクティブ)を参照 |
 
 - 語は空白（スペース、タブ、全角空白など）で区切ります。名前に全角空白を含めるときは、二重引用符で囲みます。二重引用符で囲んだ部分は空白を含めて 1 つの語になり、引用符は取り除かれます（`key="a b"` のように語の途中でも使えます）。ただし、タブは引用符の中でもスペースとして読みます。単引用符は普通の文字です。
 - `split` や `---` のように、ディレクティブや区切り行と同じ名前の対象は、名前を二重引用符で囲みます（`"split" 192.0.2.1`）。二重引用符で始まる行は、必ず対象行として読みます。
@@ -380,6 +380,7 @@ scale     5
 precision ms.1
 glyph     digit
 compact_header  on
+timeline        on
 separator_blank on
 ```
 
@@ -391,12 +392,13 @@ separator_blank on
 | `precision MODE` | 統計の表示精度（`ms` / `ms.1` / `ms.2` / `ms.3`） | `ms` | `p` |
 | `glyph MODE` | RESULT バーの文字（`auto` / `block` / `ascii` / `digit`） | `auto` | `-g` / `b` |
 | `compact_header on\|off` | [ヘッダーを 1 行に畳む](display.md#ヘッダー) | `off` | `c` |
+| `timeline on\|off` | RESULT バーに[時刻の目盛り](display.md#時刻の目盛り)を挟む | `off` | `t` |
 | `separator_blank on\|off` | 区切り行の直前に空行を自動挿入 | `off` | なし |
 
 - ディレクティブ名と値（列名、`precision` / `glyph` の名前、on / off）は大文字小文字を区別しません。
 - 同じディレクティブが複数行ある場合は、書式として正しい最後の行が有効です。`scale` / `split` に数値でない値を書いた行は無視します。
 - `columns` だけは行をまたいで積み重なります。`columns MIN=off` と `columns MAX=off` の 2 行で、両方の列が隠れます。同じ列を何度も書いたときは、最後の指定が有効です。
-- `compact_header` / `separator_blank` の真偽値は `on` / `true` / `yes` / `1` と `off` / `false` / `no` / `0` を使えます。未知の値や値のない行は無視します（`--check` / `--format` ではエラー）。
+- `compact_header` / `timeline` / `separator_blank` の真偽値は `on` / `true` / `yes` / `1` と `off` / `false` / `no` / `0` を使えます。未知の値や値のない行は無視します（`--check` / `--format` ではエラー）。
 - 使えない値（範囲外の `scale`、正でない `split`、未知の `precision` / `glyph` の名前）は捨て、既定値を使います。
 - オプションはディレクティブより優先されます。使えない値を `-s` / `-c` / `-g` に書くと、監視を始めずにオプションの誤りとして終了します（終了コード `2`）。
 - 再読み込み（`R` / SIGHUP）では `columns` と `separator_blank` を反映します。`columns` を書き換えていなければ、キーで切り替えた列はそのままです。ほかのディレクティブは、キーで変えたかもしれない実行中の値を保ちます。

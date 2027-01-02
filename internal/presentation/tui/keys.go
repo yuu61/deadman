@@ -24,8 +24,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 // handleViewKey handles the display-only keys: the MIN/MAX ('m') and structural
 // HOSTNAME/ADDRESS/VIA ('h'/'a'/'v') column toggles, the RTT-bar scale (up/down) and
 // its log factor ('l'), the stat precision ('p'), the RESULT-bar glyph set ('b'), the
-// compact header ('c'), and the newspaper-column count ('['/']'). An unknown key leaves the
-// model unchanged.
+// compact header ('c'), the time marks ('t'), and the newspaper-column count ('['/']').
+// An unknown key leaves the model unchanged.
 func (m Model) handleViewKey(msg tea.KeyPressMsg) Model {
 	switch msg.String() {
 	case "m":
@@ -48,8 +48,8 @@ func (m Model) handleViewKey(msg tea.KeyPressMsg) Model {
 		// Cycle the RESULT-bar glyph set (block -> ascii -> digit). Every glyph is one
 		// cell and is chosen at render time, so no width changes.
 		m.bar = m.bar.Next()
-	case "c":
-		m.compact = !m.compact
+	case "c", "t":
+		m.viewPrefs = m.flipSwitch(msg.String())
 	case "[", "]":
 		// Adjust the newspaper-column count (']' more, '[' fewer; effectiveCols clamps
 		// it to what the width fits).

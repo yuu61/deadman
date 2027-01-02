@@ -74,6 +74,8 @@ func accept(setting config.Setting) (change, error) {
 		return acceptGlyph(string(value))
 	case config.CompactHeader:
 		return func(d *display) { d.compact = bool(value) }, nil
+	case config.Timeline:
+		return func(d *display) { d.timeline = bool(value) }, nil
 	case config.SeparatorBlank:
 		// Both values are valid; monitoring builds the blank rows.
 		return func(*display) {}, nil

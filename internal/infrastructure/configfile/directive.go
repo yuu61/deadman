@@ -17,8 +17,9 @@ var directives = map[string]directive{
 	"precision":       {value: readPrecision},
 	"split":           {value: readSplit},
 	"glyph":           {value: readGlyph},
-	"compact_header":  {value: readCompactHeader},
-	"separator_blank": {value: readSeparatorBlank},
+	"compact_header":  {value: readSwitch[config.CompactHeader]("compact_header")},
+	"timeline":        {value: readSwitch[config.Timeline]("timeline")},
+	"separator_blank": {value: readSwitch[config.SeparatorBlank]("separator_blank")},
 }
 
 // directive is how the words after a keyword are read. Only their syntax is: whether a
@@ -92,22 +93,19 @@ func readPrecision(word string) (config.Setting, error) { return config.Precisio
 
 func readGlyph(word string) (config.Setting, error) { return config.Glyph(word), nil }
 
-func readCompactHeader(word string) (config.Setting, error) {
-	wanted, err := parseBool(word)
-	if err != nil {
-		return nil, fmt.Errorf("compact_header expects on|off: %w", err)
+// readSwitch is how the on|off value of the directive keyword is read as an S.
+func readSwitch[S interface {
+	~bool
+	config.Setting
+}](keyword string) func(word string) (config.Setting, error) {
+	return func(word string) (config.Setting, error) {
+		on, err := parseBool(word)
+		if err != nil {
+			return nil, fmt.Errorf("%s expects on|off: %w", keyword, err)
+		}
+
+		return S(on), nil
 	}
-
-	return config.CompactHeader(wanted), nil
-}
-
-func readSeparatorBlank(word string) (config.Setting, error) {
-	wanted, err := parseBool(word)
-	if err != nil {
-		return nil, fmt.Errorf("separator_blank expects on|off: %w", err)
-	}
-
-	return config.SeparatorBlank(wanted), nil
 }
 
 // readColumn reads one "KEY=on|off" word of a "columns" line, its key upper-cased.

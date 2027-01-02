@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -58,7 +59,7 @@ func (m Model) fullScreen() string {
 		sb.WriteByte('\n')
 	}
 
-	sb.WriteString(m.titleLine()) // host info (+spinner) and version.
+	sb.WriteString(m.titleLine()) // host info (+spinner), time and version.
 	sb.WriteByte('\n')
 
 	if !m.compact {
@@ -149,7 +150,7 @@ func (m Model) keysLine() string {
 	// items to clip.
 	return rear + m.scaleNote() + fmt.Sprintf(
 		" Keys: (q)uit (r)efresh (R)eload (m)in/max (v)ia (Up/Dn)scale (l)og (p)recision[%s]"+
-			" ([/])cols (b)ar[%s] (c)ompact",
+			" ([/])cols (b)ar[%s] (c)ompact (t)imeline",
 		m.precMode().Label,
 		m.bar,
 	)
@@ -199,15 +200,12 @@ func versionLabel(v string) string {
 	return "[ver " + v + "]"
 }
 
-// titleLine is the line that says where the screen is from: the host facts and the version. In
-// the compact header it stands for the whole header, so it also says how to read the bars. A
-// terminal too narrow for all of it clips the host facts, and keeps the version whole, the
-// scale, and the async spinner that shows probing is alive.
+// titleLine is the line that says where the screen is from: the host facts, the time and the
+// version. In the compact header it stands for the whole header, so it also says how to read
+// the bars. A terminal too narrow for all of it loses the date first, then the end of the host
+// facts. The time and the version stay whole, as do the scale and the async spinner that shows
+// probing is alive.
 func (m Model) titleLine() string {
-	label := versionLabel(m.opts.Version)
-	// Room for the host facts: the margins, the version and at least one space between.
-	room := m.width - len(rear) - len(arrow) - len(label) - 1
-
 	tail := ""
 	if m.async {
 		tail = " " + spinner(m.tick)
@@ -217,12 +215,24 @@ func (m Model) titleLine() string {
 		tail += "  " + m.scaleNote()
 	}
 
+	// room is what the margins, the label and at least one space before it leave.
+	label, room := m.titleLabel(time.DateTime)
+	if lipgloss.Width(m.hostInfo)+len(tail) > room {
+		label, room = m.titleLabel(time.TimeOnly)
+	}
+
 	left := ansi.Truncate(m.hostInfo, max(room-len(tail), 0), "") + tail
-	leftW := lipgloss.Width(left)
-	target := m.width - len(arrow) - len(label) // column where the version starts.
-	gap := max(target-(len(arrow)+leftW), 1)
+	gap := max(room-lipgloss.Width(left), 0) + 1
 
 	return rear + m.styleBold.Styled(left) + strings.Repeat(" ", gap) + m.styleBold.Styled(label)
+}
+
+// titleLabel is the right end of the title line, with the time in layout, and how many columns
+// it leaves for what comes before it.
+func (m Model) titleLabel(layout string) (string, int) {
+	label := m.now.Format(layout) + "  " + versionLabel(m.opts.Version)
+
+	return label, m.width - len(rear) - len(arrow) - len(label) - 1
 }
 
 func (m Model) headerLine() string {
@@ -342,7 +352,7 @@ func (m Model) rowText(ar, mark string, id identity, st monitor.Stats) string {
 // failShown reports whether t's RESULT bar, as far as targetLine draws it, shows a
 // failure (X/t/s/?). A failure scrolled past the bar's width no longer counts.
 func (m Model) failShown(t monitor.Snapshot) bool {
-	for i := range min(t.Len(), m.resW) {
+	for i := range m.shownResults(t) {
 		if !t.At(i).IsSuccess() {
 			return true
 		}
