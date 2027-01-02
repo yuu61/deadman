@@ -335,6 +335,8 @@ func FuzzFormatPreservesConfig(f *testing.F) {
 		"\"\x93\x8c\x8b\x9e\" 192.0.2.1 ;# \x93\x8c\x8b\x9e\ncaf\xe9 192.0.2.2\n",
 		"\"split\" 192.0.2.1 port=80 probe=tcp\n", "　\"---\" 192.0.2.1\n", "sp\"lit\" 3\n",
 		"\ufeff\ufeffsplit 3\n",
+		"\"h 192.0.2.1\r\r\n", "--- \"a\r\r\n",
+		"h 192.0.2.1 #=0 key=;\n", "h a; zz=1 #=0\n",
 	} {
 		f.Add(seed)
 	}

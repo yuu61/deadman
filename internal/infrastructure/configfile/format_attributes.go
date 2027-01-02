@@ -32,17 +32,19 @@ func writtenFields(body string) []string {
 	return append(fields, body[start:])
 }
 
-func orderedAttributes(written, decoded []string) string {
+// orderedAttributes is the written attributes in the order of attributeOrder.
+func orderedAttributes(written, decoded []string) []string {
 	_, problem := parseAttributes(decoded)
 	if problem != "" {
 		// Which problem a line is refused for can depend on the order. The CLI rejects
 		// such a line; direct Format callers still keep the same problem.
-		return strings.Join(written, " ")
+		return written
 	}
 
 	order := strings.Fields(attributeOrder)
+	ordered := slices.Clone(written)
 
-	slices.SortStableFunc(written, func(left, right string) int {
+	slices.SortStableFunc(ordered, func(left, right string) int {
 		leftKey := writtenAttributeKey(left)
 		rightKey := writtenAttributeKey(right)
 
@@ -55,7 +57,7 @@ func orderedAttributes(written, decoded []string) string {
 		return strings.Compare(leftKey, rightKey)
 	})
 
-	return strings.Join(written, " ")
+	return ordered
 }
 
 func writtenAttributeKey(field string) string {

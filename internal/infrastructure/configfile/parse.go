@@ -83,11 +83,13 @@ func Parse(r io.Reader) (config.Config, error) {
 
 // scanLines shares physical line numbering, CRLF handling and the scanner's size
 // limit between parsing, checking and formatting. Strip only the first-line BOM:
-// Windows editors commonly emit it, but it is not part of the first token.
+// Windows editors commonly emit it, but it is not part of the first token. All carriage
+// returns before the newline belong to the line ending: the scanner drops only one, so
+// text kept from an open quote would lose another each time it is formatted.
 func scanLines(r io.Reader, visit func(int, string)) error {
 	scanner := bufio.NewScanner(r)
 	for number := 1; scanner.Scan(); number++ {
-		line := scanner.Text()
+		line := strings.TrimRight(scanner.Text(), "\r")
 		if number == 1 {
 			line = strings.TrimPrefix(line, "\ufeff")
 		}
