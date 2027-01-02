@@ -38,6 +38,14 @@ func TestNativeEchoLiteralPreservesZone(t *testing.T) {
 	if result := p.sendNativeEcho(ctx); result.Code != probe.Unavailable {
 		t.Fatalf("canceled probe = %+v", result)
 	}
+
+	unknown := probe.Spec{Addr: "fe80::1%" + noSuchZone, Params: probe.Direct{}}
+	p = &icmpPinger{dest: compiled(t, unknown).Destination()}
+
+	resolved, err = p.resolveNativeEcho(t.Context())
+	if err == nil {
+		t.Fatalf("unknown zone: resolved %v, want an error", resolved)
+	}
 }
 
 // A name probes the resolver's first address on this path too, as on Linux and in the other

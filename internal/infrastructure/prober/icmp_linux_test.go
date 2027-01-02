@@ -250,6 +250,11 @@ func TestLiteralAddrZone(t *testing.T) {
 	if err != nil || zone != 0 {
 		t.Fatalf("192.0.2.1 -> zone=%d (%v), want zone=0", zone, err)
 	}
+
+	ip, zone, err = literalAddr(netip.MustParseAddr("fe80::1%" + noSuchZone))
+	if err == nil {
+		t.Fatalf("unknown zone -> ip=%v zone=%d, want an error", ip, zone)
+	}
 }
 
 // TestEgressControlNonEmpty pins F1: an interface source produces a non-empty IP_PKTINFO /
@@ -282,5 +287,10 @@ func TestAddrSockaddrKeepsZone(t *testing.T) {
 	if !ok || int(bound.ZoneId) != lo.Index ||
 		netip.AddrFrom16(bound.Addr) != netip.MustParseAddr("fe80::1") {
 		t.Errorf("sockaddr = %+v, want fe80::1 on interface %d", got, lo.Index)
+	}
+
+	got, err = addrSockaddr(netip.MustParseAddr("fe80::1%" + noSuchZone))
+	if err == nil {
+		t.Errorf("unknown zone: sockaddr = %+v, want an error", got)
 	}
 }
