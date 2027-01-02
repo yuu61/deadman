@@ -177,15 +177,14 @@ router      192.0.2.1        probe=routeros relay=192.0.2.254 username=admin pas
 
 | 監視元の OS | IPv4 の宛先 | IPv6 の宛先 |
 | --- | --- | --- |
-| Linux | 使える | 使える |
-| macOS | 指定が効かず、経路表どおりのインタフェースから送る | 使える |
+| Linux / macOS | 使える | 使える |
 | NetBSD / OpenBSD / DragonFly | 構築エラー | 使える |
 | FreeBSD | 構築エラー | リンクローカルの宛先だけ使える |
 | Windows | 構築エラー | 構築エラー |
 
 - 構築エラーになる場合は、代わりにそのインタフェースの IP アドレスを書いてください。ただし BSD では、送信元のアドレスが変わるだけで、出るインタフェースは経路表で決まります。
+- macOS の IPv4 と NetBSD / OpenBSD / DragonFly の IPv6 では、そのインタフェースを通る経路が無い宛先は送れず、`?` になります。
 - NetBSD / OpenBSD / DragonFly でホスト名を IPv6 で監視するなら、`resolve_family=ipv6` を付けるとインタフェース名を使えます。付けないと、IPv4 に解決されることがあるので構築エラーです。
-- NetBSD / OpenBSD / DragonFly では、そのインタフェースを通る経路が無い IPv6 の宛先は送れず、`?` になります。
 
 ### nexthop
 
@@ -477,6 +476,8 @@ IP アドレスの表示と `targets.tsv` のアドレス欄も標準表記に�
 macOS・Windows・BSD でホスト名を書いた `direct` の行は、IPv4 を優先して選ぶのをやめ、Linux と同じくリゾルバが返した先頭のアドレスを監視します。IPv4 と IPv6 の両方を持つ監視元では、IPv6 を監視するようになることがあります。IPv4 に固定したい場合は `resolve_family=ipv4` を書いてください。
 
 `--check` は、ssh の `relay=`・netns / vrf の名前・それらの行の宛先が `-` で始まる行もエラーにするようになりました。これらの行は以前から監視を始めると構築エラーでした。
+
+macOS で `source=` にインタフェース名を書いた `direct` の行は、IPv4 の宛先でもそのインタフェースから送るようになりました。以前は指定が黙って無視され、経路表どおりのインタフェースから送っていました。応答していた行が `?` や `X` に変わったら、そのインタフェースからは宛先に届いていません。
 
 FreeBSD・NetBSD・OpenBSD・DragonFly で `source=` にインタフェース名を書いた `direct` の行は、宛先が IPv6 の場合を除いて構築エラーになりました（FreeBSD では、リンクローカルの宛先だけ使えます）。以前は指定が黙って無視され、経路表どおりのインタフェースから送っていました。書き換え方は [direct](#direct) を参照してください。
 
