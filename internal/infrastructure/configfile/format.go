@@ -68,8 +68,8 @@ func prepareFormatLine(number int, raw string) formatLine {
 }
 
 // verbatimBody keeps a body as written, except for the whitespace after it: alignLines
-// puts its own space before a comment, and a stray carriage return would join the line
-// ending. Inside an unclosed quote that whitespace is part of the value, and stays.
+// puts its own space before a comment. Inside an unclosed quote that whitespace is part of
+// the value, and stays.
 func verbatimBody(body string) string {
 	if _, terminated := tokenize(body); !terminated {
 		return body
@@ -87,12 +87,20 @@ func targetColumns(body string, fields []string) []string {
 	}
 
 	columns := writtenFields(body)
-	if len(columns) > 2 {
-		attributes := orderedAttributes(columns[2:], fields[2:])
-		columns = append(columns[:2], attributes)
+	if len(columns) <= 2 {
+		return columns
 	}
 
-	return columns
+	name, address, attributes := columns[0], columns[1], columns[2:]
+	tail := strings.Join(orderedAttributes(attributes, fields[2:]), " ")
+
+	// Moving an attribute that starts with '#' behind a word that ends in ';' would turn it
+	// into a comment. Keep the written order, which has none (see prepareFormatLine).
+	if line := strings.Join([]string{name, address, tail}, " "); stripComment(line) != line {
+		tail = strings.Join(attributes, " ")
+	}
+
+	return []string{name, address, tail}
 }
 
 func alignLines(lines []formatLine) (string, error) {
