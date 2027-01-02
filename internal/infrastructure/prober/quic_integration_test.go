@@ -93,7 +93,7 @@ func quicLoopback(t *testing.T) (string, <-chan qlog.ConnectionClosed) {
 	return listener.Addr().String(), closed
 }
 
-func loopbackQUICPinger(t *testing.T, address string, params probe.QUIC) probe.Pinger {
+func loopbackQUICPinger(t *testing.T, address string, params probe.QUIC) *quicPinger {
 	t.Helper()
 
 	host, port, err := net.SplitHostPort(address)
@@ -113,7 +113,12 @@ func loopbackQUICPinger(t *testing.T, address string, params probe.QUIC) probe.P
 		t.Fatal(err)
 	}
 
-	return p
+	pinger, ok := p.(*quicPinger)
+	if !ok {
+		t.Fatalf("unexpected adapter %T", p)
+	}
+
+	return pinger
 }
 
 // The real handshake succeeds repeatedly, and each connection is closed by the client
@@ -166,68 +171,53 @@ func TestQUICLoopbackHandshakeErrorsAreUnobserved(t *testing.T) {
 	}
 }
 
-// Keep the UDP socket open and consume the Initial without answering it. This avoids
-// both external routing dependencies and an OS-dependent connection-refused error.
-func TestQUICUnansweredHandshakeHonorsCallerLifetime(t *testing.T) {
-	for _, deadline := range []bool{false, true} {
-		name := "cancel"
-		if deadline {
-			name = "deadline"
+// silentUDP is a UDP socket that reads what it is sent and never answers. This avoids both
+// external routing dependencies and an OS-dependent connection-refused error. received is
+// signaled once the first datagram is in.
+func silentUDP(t *testing.T) (string, <-chan struct{}) {
+	t.Helper()
+
+	var listen net.ListenConfig
+
+	socket, err := listen.ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { discard(socket.Close()) })
+
+	received := make(chan struct{})
+
+	go func() {
+		_, _, readErr := socket.ReadFrom(make([]byte, 2048))
+		if readErr == nil {
+			close(received)
 		}
+	}()
 
-		t.Run(name, func(t *testing.T) {
-			var listen net.ListenConfig
+	return socket.LocalAddr().String(), received
+}
 
-			socket, err := listen.ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
+func TestCancelEndsAQUICHandshake(t *testing.T) {
+	address, initial := silentUDP(t)
 
-			t.Cleanup(func() { discard(socket.Close()) })
+	assertCancelEndsSend(t, loopbackQUICPinger(t, address, probe.QUIC{}).Send, initial)
+}
 
-			p := loopbackQUICPinger(t, socket.LocalAddr().String(), probe.QUIC{})
+func TestQUICUnansweredHandshakeCountsAsLoss(t *testing.T) {
+	address, _ := silentUDP(t)
+	p := loopbackQUICPinger(t, address, probe.QUIC{})
+	p.timeout = 250 * time.Millisecond
 
-			ctx, cancel := context.WithCancel(t.Context())
-			if deadline {
-				cancel()
-				ctx, cancel = context.WithTimeout(t.Context(), 250*time.Millisecond)
-			}
-			defer cancel()
+	result := p.Send(t.Context())
+	if result.Code != probe.Failed {
+		t.Fatalf("unanswered handshake = %+v, want target timeout", result)
+	}
 
-			results := make(chan probe.Result, 1)
-			go func() { results <- p.Send(ctx) }()
+	target := monitor.NewTarget("row#1", "target", "127.0.0.1")
+	target.Consume(result)
 
-			err = socket.SetReadDeadline(time.Now().Add(3 * time.Second))
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			packet := make([]byte, 2048)
-
-			_, _, err = socket.ReadFrom(packet)
-			if err != nil {
-				t.Fatalf("probe sent no QUIC Initial: %v", err)
-			}
-
-			if !deadline {
-				cancel()
-				assertUnobservedProbe(t, awaitProbeResult(ctx, t, results), probe.Unavailable)
-
-				return
-			}
-
-			result := awaitProbeResult(ctx, t, results)
-			if result.Code != probe.Failed {
-				t.Fatalf("unanswered handshake = %+v, want target timeout", result)
-			}
-
-			target := monitor.NewTarget("row#1", "target", "127.0.0.1")
-			target.Consume(result)
-
-			if got := target.Snapshot(); got.State != monitor.Down || got.Snt != 1 ||
-				got.Loss != 1 {
-				t.Fatalf("unanswered handshake was not counted as loss: %+v", got)
-			}
-		})
+	if got := target.Snapshot(); got.State != monitor.Down || got.Snt != 1 || got.Loss != 1 {
+		t.Fatalf("unanswered handshake was not counted as loss: %+v", got)
 	}
 }

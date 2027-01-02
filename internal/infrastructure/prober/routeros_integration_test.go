@@ -51,82 +51,81 @@ func loopbackRouterOS(t *testing.T, endpoint string) *routerOSPinger {
 }
 
 // A real relay connection must stop while waiting for headers and while decoding a
-// partial JSON body. Returning from Send alone would miss a connection left running.
-func TestRouterOSBlockedResponseHonorsCallerLifetime(t *testing.T) {
+// partial JSON body, whether the caller calls the probe off or the router takes too long.
+// Returning from Send alone would miss a connection left running.
+func TestRouterOSBlockedResponseIsAbandoned(t *testing.T) {
 	for _, stage := range []string{"headers", "body"} {
-		for _, deadline := range []bool{false, true} {
-			name := "cancel"
-			if deadline {
-				name = "deadline"
+		t.Run(stage+"/cancel", func(t *testing.T) {
+			router := stuckRouterOS(t, stage)
+
+			assertCancelEndsSend(t, loopbackRouterOS(t, router.url).Send, router.stuck)
+			awaitProbeSignal(t, router.disconnected)
+		})
+
+		t.Run(stage+"/timeout", func(t *testing.T) {
+			router := stuckRouterOS(t, stage)
+			p := loopbackRouterOS(t, router.url)
+			p.timeout = 250 * time.Millisecond
+
+			assertUnobservedProbe(t, p.Send(t.Context()), probe.RelayTimeout)
+			awaitProbeSignal(t, router.disconnected)
+		})
+	}
+}
+
+// stuckRouter is a router that never finishes its answer.
+type stuckRouter struct {
+	url          string
+	stuck        <-chan struct{} // it has stopped answering.
+	disconnected <-chan struct{} // its client has given up on it.
+}
+
+// stuckRouterOS serves a router that stops answering at stage: before the headers, or
+// within the body.
+func stuckRouterOS(t *testing.T, stage string) stuckRouter {
+	t.Helper()
+
+	stuck, disconnected := make(chan struct{}), make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.Copy(io.Discard, r.Body)
+		if err != nil {
+			t.Error(err)
+
+			return
+		}
+
+		if stage == "body" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+
+			_, err := w.Write([]byte("["))
+			if err != nil {
+				t.Error(err)
+
+				return
 			}
 
-			t.Run(stage+"/"+name, func(t *testing.T) {
-				started := make(chan struct{})
-				disconnected := make(chan struct{})
-				release := make(chan struct{})
-				server := httptest.NewServer(
-					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						_, err := io.Copy(io.Discard, r.Body)
-						if err != nil {
-							t.Error(err)
+			err = http.NewResponseController(w).Flush()
+			if err != nil {
+				t.Error(err)
 
-							return
-						}
-
-						if stage == "body" {
-							w.Header().Set("Content-Type", "application/json")
-							w.WriteHeader(http.StatusOK)
-
-							_, err := w.Write([]byte("["))
-							if err != nil {
-								t.Error(err)
-
-								return
-							}
-
-							err = http.NewResponseController(w).Flush()
-							if err != nil {
-								t.Error(err)
-
-								return
-							}
-						}
-
-						close(started)
-
-						select {
-						case <-r.Context().Done():
-							close(disconnected)
-						case <-release:
-						}
-					}),
-				)
-				t.Cleanup(server.Close)
-				t.Cleanup(func() { close(release) })
-
-				p := loopbackRouterOS(t, server.URL)
-
-				ctx, cancel := context.WithCancel(t.Context())
-				if deadline {
-					cancel()
-					ctx, cancel = context.WithTimeout(t.Context(), 250*time.Millisecond)
-				}
-				defer cancel()
-
-				results := make(chan probe.Result, 1)
-				go func() { results <- p.Send(ctx) }()
-
-				awaitProbeSignal(t, started)
-
-				if !deadline {
-					cancel()
-				}
-
-				assertUnobservedProbe(t, awaitProbeResult(ctx, t, results), probe.RelayTimeout)
-				awaitProbeSignal(t, disconnected)
-			})
+				return
+			}
 		}
-	}
+
+		close(stuck)
+
+		select {
+		case <-r.Context().Done():
+			close(disconnected)
+		case <-release:
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+
+	return stuckRouter{url: server.URL, stuck: stuck, disconnected: disconnected}
 }
 
 func TestRouterOSLoopbackReusesAndClosesConnections(t *testing.T) {

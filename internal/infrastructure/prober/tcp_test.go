@@ -38,7 +38,6 @@ func TestTCPDialResults(t *testing.T) {
 		// This host's own unreachable route raises the same errno before sending anything.
 		{"local_unreachable_route", hostUnreach, true, probe.Unavailable},
 		{"deadline", context.DeadlineExceeded, false, probe.Failed},
-		{"cancel", context.Canceled, false, probe.Unavailable},
 		// This host's missing route and a router's net unreachable share this errno.
 		{"no_route", os.NewSyscallError("connect", errTCPNetUnreach), false, probe.Unavailable},
 		// IPv6's administratively prohibited and a local refusal share this errno.
@@ -212,25 +211,6 @@ func tcpForEndpoint(t *testing.T, endpoint string) probe.Pinger {
 	}
 
 	return p
-}
-
-func TestTCPCanceledBeforeSendDoesNotInventLoss(t *testing.T) {
-	p, err := New(
-		compiled(t, probe.Spec{Addr: "127.0.0.1", Params: probe.TCP{Port: probe.PortNumber(53)}}),
-		"tcp",
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	assertUnobservedProbe(t, p.Send(ctx), probe.Unavailable)
-
-	ctx, cancel = context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
-	defer cancel()
-
-	assertUnobservedProbe(t, p.Send(ctx), probe.Unavailable)
 }
 
 func TestNewTCPPingerFamily(t *testing.T) {

@@ -159,7 +159,7 @@ func (p *icmpPinger) sendNativeEcho(ctx context.Context) probe.Result {
 		return probe.UnavailableResult()
 	}
 
-	return p.receiveNativeEcho(ctx, conn, peer.IP, id, payload, start, kind)
+	return p.receiveNativeEcho(conn, peer.IP, id, payload, start, kind)
 }
 
 // resolveNativeEcho resolves a name within the caller's lifetime and its own resolveTimeout,
@@ -255,7 +255,6 @@ func (p *icmpPinger) nativeEchoPeer(dest *net.IPAddr) net.IPAddr {
 // OSes truncate it. The buffer always holds the probe's own reply (echoReceiveSize), so
 // that error is skipped as every foreign reply is.
 func (p *icmpPinger) receiveNativeEcho(
-	ctx context.Context,
 	conn net.PacketConn,
 	peer net.IP,
 	id int,
@@ -273,7 +272,7 @@ func (p *icmpPinger) receiveNativeEcho(
 		}
 
 		if err != nil {
-			return unansweredResult(ctx, err)
+			return unansweredResult(err)
 		}
 
 		if nativeEchoReply(buffer[:n], from, peer, id, payload, p.privileged, kind) {

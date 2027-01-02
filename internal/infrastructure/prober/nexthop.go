@@ -75,10 +75,10 @@ type echoFamily interface {
 
 // replyWaiter blocks for the echo reply to one probe. close releases the listener.
 type replyWaiter interface {
-	// wait reports ok and the RTT in milliseconds once the reply to echo arrives, or
-	// ok=false once deadline passes with no match. An err is a wait that observed
-	// nothing: a socket failure, or the caller's cancellation or deadline.
-	wait(ctx context.Context, echo sentEcho, deadline time.Time) (rtt float64, ok bool, err error)
+	// wait returns the RTT in milliseconds once the reply to echo arrives, or the error
+	// that ended the wait: a timeout once deadline passes with no match, or at once when ctx
+	// ends.
+	wait(ctx context.Context, echo sentEcho, deadline time.Time) (float64, error)
 	close() error
 }
 
@@ -210,9 +210,8 @@ func (p *nexthopPinger) sendForced(ctx context.Context, fam echoFamily, dst net.
 		return probe.UnavailableResult()
 	}
 
-	// The caller may have stopped the probe, or run out of its own time, while the name
-	// and the gateway resolved: an echo sent now could not be waited for, so it would count
-	// a loss nothing observed.
+	// The caller may have called the probe off while the name and the gateway resolved: no
+	// echo is sent for it then.
 	if ctx.Err() != nil {
 		return probe.UnavailableResult()
 	}
@@ -252,17 +251,11 @@ func (p *nexthopPinger) sendForced(ctx context.Context, fam echoFamily, dst net.
 
 	echo := sentEcho{peer: dst, id: id, seq: seq, token: token, at: sent}
 
-	rtt, ok, err := waiter.wait(ctx, echo, deadline)
+	rtt, err := waiter.wait(ctx, echo, deadline)
 	if err != nil {
-		p.invalidateMAC()
-
-		return probe.UnavailableResult()
-	}
-
-	if !ok {
 		p.invalidateMAC() // no reply: the gateway MAC may have changed; re-read the neighbor table next round.
 
-		return probe.FailedResult()
+		return unansweredResult(err)
 	}
 
 	return probe.SuccessResult(rtt)

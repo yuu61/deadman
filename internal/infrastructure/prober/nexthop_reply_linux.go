@@ -89,10 +89,10 @@ func (w *kernelReplyWaiter) wait(
 	ctx context.Context,
 	echo sentEcho,
 	deadline time.Time,
-) (float64, bool, error) {
+) (float64, error) {
 	err := w.f.SetReadDeadline(deadline)
 	if err != nil {
-		return 0, false, fmt.Errorf("set the read deadline: %w", err)
+		return 0, fmt.Errorf("set the read deadline: %w", err)
 	}
 
 	stop := interruptOnDone(ctx, w.f.SetReadDeadline)
@@ -100,10 +100,5 @@ func (w *kernelReplyWaiter) wait(
 
 	pr := icmpProbe{fam: w.fam, privileged: true, id: echo.id, seq: echo.seq, token: echo.token}
 
-	rtt, err := pr.awaitReply(w.rc, echo.peer, echo.at)
-	if err != nil {
-		return 0, false, echoReadError(ctx, err)
-	}
-
-	return rtt, true, nil
+	return pr.awaitReply(w.rc, echo.peer, echo.at)
 }

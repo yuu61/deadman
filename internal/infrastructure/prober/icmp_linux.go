@@ -120,7 +120,7 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 		return probe.UnavailableResult()
 	}
 
-	return pr.recv(ctx, conn.rc, ip, tSend)
+	return pr.recv(conn.rc, ip, tSend)
 }
 
 // resolve turns the destination into an IP plus an IPv6 zone (scope) index. An address
@@ -354,18 +354,11 @@ func (pr icmpProbe) build() ([]byte, error) {
 	return wire, nil
 }
 
-// recv waits for this probe's echo reply: a reply is a success, the probe's own reply
-// deadline passing without one is the target's loss, and any other end of the wait — the
-// caller's cancellation or deadline, a socket failure — observed nothing.
-func (pr icmpProbe) recv(
-	ctx context.Context,
-	rc syscall.RawConn,
-	peer net.IP,
-	tSend time.Time,
-) probe.Result {
+// recv waits for this probe's echo reply.
+func (pr icmpProbe) recv(rc syscall.RawConn, peer net.IP, tSend time.Time) probe.Result {
 	rtt, err := pr.awaitReply(rc, peer, tSend)
 	if err != nil {
-		return unansweredResult(ctx, err)
+		return unansweredResult(err)
 	}
 
 	return probe.SuccessResult(rtt)

@@ -25,6 +25,7 @@ type quicPinger struct {
 	dest      probe.Destination // a name is resolved per Send.
 	port      string            // dial port, validated at construction.
 	network   string            // LookupNetIP network, fixed by resolve_family=.
+	timeout   time.Duration
 	tlsConfig *tls.Config
 	config    *quic.Config
 }
@@ -46,6 +47,7 @@ func newQUICPinger(dest probe.Destination, params probe.QUIC) (probe.Pinger, err
 		dest:      dest,
 		port:      params.Port.String(),
 		network:   resolveNetwork(params.Family),
+		timeout:   quicTimeout,
 		tlsConfig: tlsConfig,
 		// quic-go gives up on a silent peer by itself, after 5 seconds unless told
 		// otherwise. Past the probe's own timeout, that leaves the context to end the dial.
@@ -54,7 +56,7 @@ func newQUICPinger(dest probe.Destination, params probe.QUIC) (probe.Pinger, err
 }
 
 func (p *quicPinger) Send(ctx context.Context) probe.Result {
-	ctx, cancel := context.WithTimeout(ctx, quicTimeout)
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
 	// Resolve the host OUTSIDE the RTT window so DNS latency/jitter does not inflate the
@@ -93,8 +95,8 @@ func (p *quicPinger) resolveAddr(ctx context.Context) (string, error) {
 }
 
 // quicFailure treats a timeout as an observed lack of response, whichever timer ran out:
-// the dial's context, or one of quic-go's own. Cancellation and socket, TLS, protocol and
-// local setup errors do not establish target loss.
+// the dial's context, or one of quic-go's own. Socket, TLS, protocol and local setup errors
+// do not establish target loss.
 func quicFailure(err error) probe.Result {
 	if isTimeout(err) {
 		return probe.FailedResult()

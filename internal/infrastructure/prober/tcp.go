@@ -36,7 +36,7 @@ func (p *tcpPinger) Send(ctx context.Context) probe.Result {
 	defer cancel()
 
 	addr, err := resolveProbeAddress(ctx, p.dest, p.port, p.network)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		return probe.UnavailableResult()
 	}
 
@@ -66,7 +66,7 @@ func (p *tcpPinger) routeFails(ctx context.Context, addr string) bool {
 }
 
 // tcpDialResult classifies a dial. DNS failures are handled before dialing.
-// Cancellation and local socket failures did not observe the target.
+// Local socket failures did not observe the target.
 // ECONNREFUSED alone cannot distinguish a TCP RST from ICMP port-unreachable or
 // local rejection, so a refusal is unavailable rather than evidence of a response.
 // routeFails is asked only after a notice that the host cannot be reached, which this
@@ -74,10 +74,6 @@ func (p *tcpPinger) routeFails(ctx context.Context, addr string) bool {
 func tcpDialResult(err error, rtt float64, routeFails func() bool) probe.Result {
 	if err == nil {
 		return probe.SuccessResult(rtt)
-	}
-
-	if errors.Is(err, context.Canceled) {
-		return probe.UnavailableResult()
 	}
 
 	if tcpTimedOut(err) || (tcpUnreachable(err) && !routeFails()) {
