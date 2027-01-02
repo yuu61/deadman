@@ -19,12 +19,16 @@ import (
 )
 
 func TestNativeEchoLiteralPreservesZone(t *testing.T) {
+	zone := loopbackInterface(t).Name
 	p := &icmpPinger{
-		dest: compiled(t, probe.Spec{Addr: "fe80::1%en0", Params: probe.Direct{}}).Destination(),
+		dest: compiled(
+			t,
+			probe.Spec{Addr: "fe80::1%" + zone, Params: probe.Direct{}},
+		).Destination(),
 	}
 
 	resolved, err := p.resolveNativeEcho(t.Context())
-	if err != nil || resolved.Zone != "en0" || !resolved.IP.Equal(net.ParseIP("fe80::1")) {
+	if err != nil || resolved.Zone != zone || !resolved.IP.Equal(net.ParseIP("fe80::1")) {
 		t.Fatalf("scoped literal: %v, %v", resolved, err)
 	}
 
@@ -33,6 +37,14 @@ func TestNativeEchoLiteralPreservesZone(t *testing.T) {
 
 	if result := p.sendNativeEcho(ctx); result.Code != probe.Unavailable {
 		t.Fatalf("canceled probe = %+v", result)
+	}
+
+	unknown := probe.Spec{Addr: "fe80::1%" + noSuchZone, Params: probe.Direct{}}
+	p = &icmpPinger{dest: compiled(t, unknown).Destination()}
+
+	resolved, err = p.resolveNativeEcho(t.Context())
+	if err == nil {
+		t.Fatalf("unknown zone: resolved %v, want an error", resolved)
 	}
 }
 
