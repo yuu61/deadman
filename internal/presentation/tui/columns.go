@@ -59,19 +59,6 @@ var precisionModes = []precisionMode{
 	},
 }
 
-// precisionIndex maps a config/precision label to its index in precisionModes,
-// case-insensitively like the other directive values, defaulting to 0 (ms) for an empty
-// or unknown label.
-func precisionIndex(label string) int {
-	for i, mode := range precisionModes {
-		if strings.EqualFold(mode.Label, label) {
-			return i
-		}
-	}
-
-	return 0
-}
-
 // statColumn is one statistics column. Time-stat columns set Name+Value and render
 // at the active precision mode's width (header and cell alike); the fixed columns
 // (LOSS/SNT/FAIL) set Header+Cell and render to a fixed 5 columns, outside the
@@ -188,24 +175,9 @@ func lossPercent(rate float64) int {
 	}
 }
 
-// knownColumns returns the overrides that name a column. The rest have no effect: a
-// mistyped key neither hides a column nor counts as an edit of the columns on a reload.
-func knownColumns(overrides map[string]bool) map[string]bool {
-	all, known := buildVisible(nil), maps.Clone(overrides)
-	maps.DeleteFunc(known, func(key string, _ bool) bool {
-		_, ok := all[key]
-
-		return !ok
-	})
-
-	return known
-}
-
-// buildVisible returns a per-column visibility map seeded to all-shown, then
-// applies the config overrides (keys not in the registry are ignored). The
-// structural string columns (HOSTNAME/ADDRESS/VIA) are seeded alongside the
-// statColumns so each is hideable via the "columns" directive and its key.
-func buildVisible(overrides map[string]bool) map[string]bool {
+// visibility tells for every hideable column whether it is shown: as columns sets it, or else
+// shown.
+func visibility(columns map[string]bool) map[string]bool {
 	v := make(map[string]bool, len(statColumns)+len(structuralCols))
 	for _, c := range statColumns {
 		v[c.Key] = true
@@ -215,11 +187,7 @@ func buildVisible(overrides map[string]bool) map[string]bool {
 		v[c.Key] = true
 	}
 
-	for k, show := range overrides {
-		if _, ok := v[k]; ok {
-			v[k] = show
-		}
-	}
+	maps.Copy(v, columns)
 
 	return v
 }

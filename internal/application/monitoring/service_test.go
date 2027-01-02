@@ -150,7 +150,7 @@ func TestOpen(t *testing.T) {
 		config.Target{Name: "h", Addr: "192.0.2.1", Params: probe.Direct{}},
 		config.Malformed{Name: "core", Addr: "sw", Problem: "unexpected word"},
 	)
-	src.cfg.Display = config.Display{Columns: map[string]bool{"MIN": false}, Glyph: "ascii"}
+	src.cfg.Display = []config.Setting{config.Column{Key: "MIN"}, config.Glyph("ascii")}
 	svc := NewService(Ports{NewPinger: fakePingers(nil), LoadConfig: src.load, Host: capable})
 
 	s, loaded := openSession(t, svc, false)
@@ -158,8 +158,8 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("rows = %+v, want the configured target", rows)
 	}
 
-	if loaded.Display.Glyph != "ascii" || loaded.Display.Columns["MIN"] {
-		t.Errorf("display = %+v, want the config's directives", loaded.Display)
+	if !slices.Equal(loaded.Display, src.cfg.Display) {
+		t.Errorf("display = %#v, want the config's settings", loaded.Display)
 	}
 
 	if len(loaded.Warnings) != 1 || loaded.Warnings[0] != (BuildFailures{Count: 1}) {
@@ -439,7 +439,7 @@ func TestReloadCarriesOverStatsByKey(t *testing.T) {
 			config.Blank{},
 			config.Target{Name: "kept", Addr: "8.8.8.8", Params: probe.Direct{}},
 		},
-		Display: config.Display{Columns: map[string]bool{"MIN": false}},
+		Display: []config.Setting{config.Column{Key: "MIN"}},
 	}
 
 	out := reload(s)
@@ -475,8 +475,8 @@ func TestReloadCarriesOverStatsByKey(t *testing.T) {
 		t.Errorf("generation = %d, want %d", s.gen.id, oldGen+1)
 	}
 
-	if v, ok := outcome.Display.Columns["MIN"]; !ok || v {
-		t.Errorf("Columns = %v, want the reloaded config's MIN=off", outcome.Display.Columns)
+	if !slices.Equal(outcome.Display, src.cfg.Display) {
+		t.Errorf("display = %#v, want the reloaded config's MIN=off", outcome.Display)
 	}
 
 	if !slices.Equal(out.Inflight, []bool{false, false, false, false}) {

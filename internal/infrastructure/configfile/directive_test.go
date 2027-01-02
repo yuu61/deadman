@@ -2,6 +2,7 @@ package configfile
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func checkedSettings(t *testing.T, input string) ([]Diagnostic, []config.Setting
 	return diagnostics, asked
 }
 
-func parsedDisplay(t *testing.T, input string) config.Display {
+func parsedDisplay(t *testing.T, input string) []config.Setting {
 	t.Helper()
 
 	cfg, err := Parse(strings.NewReader(input))
@@ -49,22 +50,13 @@ func TestDirectivesReadOneSettingForParseAndCheck(t *testing.T) {
 	samples := map[string]struct {
 		word    string
 		setting config.Setting
-		display config.Display
 	}{
-		"columns": {
-			"min=off",
-			config.Column{Key: "MIN"},
-			config.Display{Columns: map[string]bool{"MIN": false}},
-		},
-		"scale":     {"2.5", config.Scale(2.5), config.Display{Scale: 2.5}},
-		"precision": {"ms.1", config.Precision("ms.1"), config.Display{Precision: "ms.1"}},
-		"split":     {"3", config.Split(3), config.Display{Cols: 3}},
-		"glyph":     {"digit", config.Glyph("digit"), config.Display{Glyph: "digit"}},
-		"separator_blank": {
-			"on",
-			config.SeparatorBlank(true),
-			config.Display{SeparatorBlank: true},
-		},
+		"columns":         {"min=off", config.Column{Key: "MIN"}},
+		"scale":           {"2.5", config.Scale(2.5)},
+		"precision":       {"ms.1", config.Precision("ms.1")},
+		"split":           {"3", config.Split(3)},
+		"glyph":           {"digit", config.Glyph("digit")},
+		"separator_blank": {"on", config.SeparatorBlank(true)},
 	}
 
 	for keyword, d := range directives {
@@ -74,19 +66,16 @@ func TestDirectivesReadOneSettingForParseAndCheck(t *testing.T) {
 				t.Fatal("no sample for this directive")
 			}
 
-			if c.display.Columns == nil {
-				c.display.Columns = map[string]bool{}
-			}
-
 			line := strings.ToUpper(keyword) + " " + c.word
+			want := []config.Setting{c.setting}
 
 			got, asked := checkedSettings(t, line)
-			if len(got) != 0 || !reflect.DeepEqual(asked, []config.Setting{c.setting}) {
+			if len(got) != 0 || !slices.Equal(asked, want) {
 				t.Errorf("Check(%q) = %+v, asking about %#v", line, got, asked)
 			}
 
-			if display := parsedDisplay(t, line); !reflect.DeepEqual(display, c.display) {
-				t.Errorf("Parse(%q) = %+v, want %+v", line, display, c.display)
+			if display := parsedDisplay(t, line); !slices.Equal(display, want) {
+				t.Errorf("Parse(%q) = %#v, want %#v", line, display, want)
 			}
 
 			if d.many {
@@ -101,8 +90,8 @@ func TestDirectivesReadOneSettingForParseAndCheck(t *testing.T) {
 				t.Errorf("Check(%q) = %+v, asking about %#v", line, got, asked)
 			}
 
-			if display := parsedDisplay(t, line); !reflect.DeepEqual(display, c.display) {
-				t.Errorf("Parse(%q) = %+v, want %+v", line, display, c.display)
+			if display := parsedDisplay(t, line); !slices.Equal(display, want) {
+				t.Errorf("Parse(%q) = %#v, want %#v", line, display, want)
 			}
 		})
 	}
@@ -133,12 +122,11 @@ func TestColumnsReadsEachWord(t *testing.T) {
 		config.Column{Key: "MIN"},
 		config.Column{Key: "JIT", Visible: true},
 	}
-	if !reflect.DeepEqual(asked, settings) {
+	if !slices.Equal(asked, settings) {
 		t.Errorf("Check(%q) asked about %#v, want %#v", line, asked, settings)
 	}
 
-	columns := map[string]bool{"MIN": false, "JIT": true}
-	if d := parsedDisplay(t, line); !reflect.DeepEqual(d.Columns, columns) {
-		t.Errorf("Parse(%q) columns = %v, want %v", line, d.Columns, columns)
+	if display := parsedDisplay(t, line); !slices.Equal(display, settings) {
+		t.Errorf("Parse(%q) = %#v, want %#v", line, display, settings)
 	}
 }

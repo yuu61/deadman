@@ -6,10 +6,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/application/monitoring"
 	"github.com/yuu61/deadman/internal/domain/monitor"
 	"github.com/yuu61/deadman/internal/domain/probe"
@@ -96,8 +98,8 @@ func TestNewServiceWiresRealAdapters(t *testing.T) {
 		t.Errorf("reloaded rows = %+v, want the ssh-relay target h", rows)
 	}
 
-	if v, set := applied.Display.Columns["MIN"]; !set || v {
-		t.Errorf("reloaded Columns = %v, want MIN=off from the file", applied.Display.Columns)
+	if want := []config.Setting{config.Column{Key: "MIN"}}; !slices.Equal(applied.Display, want) {
+		t.Errorf("reloaded settings = %#v, want MIN=off from the file", applied.Display)
 	}
 
 	err = os.Remove(path)

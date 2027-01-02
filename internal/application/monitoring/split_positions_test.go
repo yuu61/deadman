@@ -32,7 +32,7 @@ func TestColumnBreakBoundariesPreserveIdentityAndHistory(t *testing.T) {
 		config.Separator{Label: "Uplinks"},
 		spec,
 	}
-	src.cfg.Display.SeparatorBlank = true
+	src.cfg.Display = []config.Setting{config.SeparatorBlank(true)}
 
 	applied(t, reload(session))
 

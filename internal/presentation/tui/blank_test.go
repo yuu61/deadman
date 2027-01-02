@@ -109,7 +109,7 @@ func TestViewReloadsSeparatorBlank(t *testing.T) {
 	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
 
 	for _, enabled := range []bool{true, false} {
-		src.cfg.Display.SeparatorBlank = enabled
+		src.cfg.Display = []config.Setting{config.SeparatorBlank(enabled)}
 		next, out := drive(t, m, reloadMsg{})
 		m = next
 		lines := strings.Split(out, "\n")[m.fixedHeaderLines():]

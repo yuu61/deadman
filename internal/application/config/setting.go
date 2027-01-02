@@ -1,11 +1,14 @@
 package config
 
-// Setting is one explicitly written display setting. Unlike Display's effective
-// values, it distinguishes a written zero or empty string from an omitted setting.
-// The frontend checks its own value ranges and vocabulary without parsing text.
+// Setting is one explicitly written display setting, a directive's or an option's. One
+// that is not written is not there. The frontend checks its own value ranges and
+// vocabulary without parsing text.
 //
 //sumtype:decl
-type Setting interface{ setting() }
+type Setting interface {
+	// kind is the same value for the settings that replace one another (see Effective).
+	kind() Setting
+}
 
 // Scale is a written RTT-bar scale in milliseconds.
 type Scale float64
@@ -22,39 +25,34 @@ type Glyph string
 // SeparatorBlank controls the automatic blank before non-leading separator rows.
 type SeparatorBlank bool
 
-// Column is a written column visibility setting.
+// Column is a written column visibility setting. Each column has its own.
 type Column struct {
-	Key     string
+	Key     string // upper-case.
 	Visible bool
 }
 
-func (Scale) setting()          {}
-func (Split) setting()          {}
-func (Precision) setting()      {}
-func (Glyph) setting()          {}
-func (SeparatorBlank) setting() {}
-func (Column) setting()         {}
+func (Scale) kind() Setting          { return Scale(0) }
+func (Split) kind() Setting          { return Split(0) }
+func (Precision) kind() Setting      { return Precision("") }
+func (Glyph) kind() Setting          { return Glyph("") }
+func (SeparatorBlank) kind() Setting { return SeparatorBlank(false) }
+func (c Column) kind() Setting       { return Column{Key: c.Key} }
 
-// Set records a written setting, which overrides an earlier one of the same kind.
-func (d *Display) Set(setting Setting) {
-	switch value := setting.(type) {
-	case Scale:
-		d.Scale = float64(value)
-	case Split:
-		d.Cols = int(value)
-	case Precision:
-		d.Precision = string(value)
-	case Glyph:
-		d.Glyph = string(value)
-	case SeparatorBlank:
-		d.SeparatorBlank = bool(value)
-	case Column:
-		if d.Columns == nil {
-			d.Columns = make(map[string]bool)
-		}
-
-		d.Columns[value.Key] = value.Visible
-	default:
-		panic("unhandled display setting")
+// Effective returns the settings in effect: the last of each kind, whether or not its value
+// is usable, in the order of settings.
+func Effective(settings []Setting) []Setting {
+	last := make(map[Setting]int, len(settings))
+	for i, setting := range settings {
+		last[setting.kind()] = i
 	}
+
+	effective := make([]Setting, 0, len(last))
+
+	for i, setting := range settings {
+		if last[setting.kind()] == i {
+			effective = append(effective, setting)
+		}
+	}
+
+	return effective
 }

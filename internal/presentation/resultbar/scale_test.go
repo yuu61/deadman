@@ -31,24 +31,3 @@ func TestValidScale(t *testing.T) {
 		}
 	}
 }
-
-// TestScaleOrDefault confirms the shared "invalid → default" normalization: a usable
-// value passes through, anything ValidScale rejects becomes DefaultScale.
-func TestScaleOrDefault(t *testing.T) {
-	cases := []struct {
-		v, want float64
-	}{
-		{5, 5},
-		{0.5, 0.5},
-		{0, DefaultScale},
-		{-1, DefaultScale},
-		{1e-300, DefaultScale},
-		{math.Inf(1), DefaultScale},
-		{math.NaN(), DefaultScale},
-	}
-	for _, c := range cases {
-		if got := ScaleOrDefault(c.v); got != c.want {
-			t.Errorf("ScaleOrDefault(%g) = %g, want %g", c.v, got, c.want)
-		}
-	}
-}

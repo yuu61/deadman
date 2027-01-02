@@ -38,8 +38,7 @@ func TestQuotedFirstWordNamesATarget(t *testing.T) {
 					t.Errorf("target = %+v, want %q at 192.0.2.1", got, word)
 				}
 
-				none := config.Display{Columns: map[string]bool{}}
-				if len(cfg.Lines) != 1 || !reflect.DeepEqual(cfg.Display, none) {
+				if len(cfg.Lines) != 1 || len(cfg.Display) != 0 {
 					t.Errorf("config = %+v, want one target and no display setting", cfg)
 				}
 
@@ -72,7 +71,8 @@ func TestUnquotedFirstWordKeepsItsMeaning(t *testing.T) {
 	want := []config.Line{
 		config.Separator{Label: "Servers"}, config.Separator{Label: "192.0.2.1"},
 	}
-	if !reflect.DeepEqual(cfg.Lines, want) || cfg.Display.Cols != 3 || cfg.Display.Scale != 5 {
+	if !reflect.DeepEqual(cfg.Lines, want) ||
+		!slices.Equal(cfg.Display, []config.Setting{config.Split(3), config.Scale(5)}) {
 		t.Errorf("config = %+v, want two separators, split 3 and scale 5", cfg)
 	}
 

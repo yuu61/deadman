@@ -4,6 +4,7 @@ import (
 	"math"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -384,12 +385,9 @@ func TestParseConfigDirectiveCaseInsensitive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Display.Scale != 5 {
-		t.Errorf("Scale = %g, want 5", cfg.Display.Scale)
-	}
-
-	if cfg.Display.Cols != 2 {
-		t.Errorf("Cols = %d, want 2", cfg.Display.Cols)
+	want := []config.Setting{config.Scale(5), config.Split(2)}
+	if !slices.Equal(cfg.Display, want) {
+		t.Errorf("settings = %#v, want %#v", cfg.Display, want)
 	}
 
 	if len(cfg.Lines) != 1 || target(t, cfg, 0).Name != "host" {
@@ -508,7 +506,8 @@ func TestParseConfigUnterminatedQuote(t *testing.T) {
 		config.Malformed{Name: "h", Addr: "1.2.3.4", Problem: openQuoteProblem},
 		config.Separator{Label: "Routers / Switches"},
 	}
-	if !reflect.DeepEqual(cfg.Lines, want) || cfg.Display.Glyph != "ascii" {
+	if !reflect.DeepEqual(cfg.Lines, want) ||
+		!slices.Equal(cfg.Display, []config.Setting{config.Glyph("ascii")}) {
 		t.Errorf("config = %+v, want %+v and glyph ascii", cfg, want)
 	}
 }
@@ -551,12 +550,15 @@ func TestParseConfigColumns(t *testing.T) {
 	}
 
 	// Only the named columns appear; keys are upper-cased; on/off both parse.
-	if cfg.Display.Columns["MIN"] || cfg.Display.Columns["MAX"] || !cfg.Display.Columns["SNT"] {
-		t.Errorf("columns = %+v", cfg.Display.Columns)
+	want := []config.Setting{
+		config.Column{
+			Key: "MIN",
+		},
+		config.Column{Key: "MAX"},
+		config.Column{Key: "SNT", Visible: true},
 	}
-
-	if _, ok := cfg.Display.Columns["RTT"]; ok {
-		t.Errorf("unspecified RTT should be absent from overrides: %+v", cfg.Display.Columns)
+	if !slices.Equal(cfg.Display, want) {
+		t.Errorf("settings = %#v, want %#v", cfg.Display, want)
 	}
 }
 
@@ -568,14 +570,11 @@ func TestParseConfigScaleAndPrecision(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Display.Scale != 5 {
-		t.Errorf("Scale = %g, want 5", cfg.Display.Scale)
-	}
-
 	// The precision label is stored verbatim; the TUI validates it against its mode
 	// table, so config keeps no duplicate list.
-	if cfg.Display.Precision != "ms.1" {
-		t.Errorf("Precision = %q, want ms.1", cfg.Display.Precision)
+	want := []config.Setting{config.Scale(5), config.Precision("ms.1")}
+	if !slices.Equal(cfg.Display, want) {
+		t.Errorf("settings = %#v, want %#v", cfg.Display, want)
 	}
 
 	// The directive lines are not targets; the separator and real target still parse.
@@ -586,16 +585,21 @@ func TestParseConfigScaleAndPrecision(t *testing.T) {
 
 func TestParseConfigGlyph(t *testing.T) {
 	cases := []struct {
-		name, in, want string
+		name, in string
+		want     []config.Setting
 	}{
 		// The label is stored verbatim; the TUI validates it (resultbar.ParseBar plus
 		// "auto"), so an unknown value is kept here and falls back to auto there.
-		{"digit", "glyph digit\nhost 1.2.3.4\n", "digit"},
-		{"auto", "glyph auto\nhost 1.2.3.4\n", "auto"},
-		{"capitalized_keyword", "Glyph ascii\nhost 1.2.3.4\n", "ascii"},
-		{"unknown_kept", "glyph bogus\nhost 1.2.3.4\n", "bogus"},
-		{"no_arg", "glyph\nhost 1.2.3.4\n", ""},
-		{"absent", "host 1.2.3.4\n", ""},
+		{"digit", "glyph digit\nhost 1.2.3.4\n", []config.Setting{config.Glyph("digit")}},
+		{"auto", "glyph auto\nhost 1.2.3.4\n", []config.Setting{config.Glyph("auto")}},
+		{
+			"capitalized_keyword",
+			"Glyph ascii\nhost 1.2.3.4\n",
+			[]config.Setting{config.Glyph("ascii")},
+		},
+		{"unknown_kept", "glyph bogus\nhost 1.2.3.4\n", []config.Setting{config.Glyph("bogus")}},
+		{"no_arg", "glyph\nhost 1.2.3.4\n", nil},
+		{"absent", "host 1.2.3.4\n", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -604,8 +608,8 @@ func TestParseConfigGlyph(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if cfg.Display.Glyph != c.want {
-				t.Errorf("Glyph = %q, want %q", cfg.Display.Glyph, c.want)
+			if !slices.Equal(cfg.Display, c.want) {
+				t.Errorf("settings = %#v, want %#v", cfg.Display, c.want)
 			}
 
 			// The directive line is not a target.
@@ -622,8 +626,8 @@ func TestParseConfigSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Display.Cols != 2 {
-		t.Errorf("Cols = %d, want 2", cfg.Display.Cols)
+	if want := []config.Setting{config.Split(2)}; !slices.Equal(cfg.Display, want) {
+		t.Errorf("settings = %#v, want %#v", cfg.Display, want)
 	}
 
 	if len(cfg.Lines) != 1 || target(t, cfg, 0).Name != "host" {
@@ -634,15 +638,20 @@ func TestParseConfigSplit(t *testing.T) {
 func TestParseSeparatorBlank(t *testing.T) {
 	for _, tc := range []struct {
 		input string
-		want  bool
+		want  []config.Setting
 	}{
-		{"", false},
-		{"separator_blank on\n", true},
-		{"separator_blank off\n", false},
-		{"SePaRaToR_BlAnK YeS ;# enabled\n", true},
-		{"separator_blank 1\nseparator_blank NO\n", false},
-		{"separator_blank off\nseparator_blank true\n", true},
-		{"separator_blank on\nseparator_blank maybe\nseparator_blank\n", true},
+		{"", nil},
+		{"separator_blank on\n", []config.Setting{config.SeparatorBlank(true)}},
+		{"separator_blank off\n", []config.Setting{config.SeparatorBlank(false)}},
+		{"SePaRaToR_BlAnK YeS ;# enabled\n", []config.Setting{config.SeparatorBlank(true)}},
+		{
+			"separator_blank 1\nseparator_blank NO\n",
+			[]config.Setting{config.SeparatorBlank(true), config.SeparatorBlank(false)},
+		},
+		{
+			"separator_blank on\nseparator_blank maybe\nseparator_blank\n",
+			[]config.Setting{config.SeparatorBlank(true)},
+		},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
 			cfg, err := Parse(strings.NewReader("host 192.0.2.1\n" + tc.input))
@@ -650,39 +659,21 @@ func TestParseSeparatorBlank(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if cfg.Display.SeparatorBlank != tc.want || len(cfg.Lines) != 1 {
-				t.Errorf("config = %+v, want one target and separator_blank=%v", cfg, tc.want)
+			if !slices.Equal(cfg.Display, tc.want) || len(cfg.Lines) != 1 {
+				t.Errorf("config = %+v, want one target and the settings %#v", cfg, tc.want)
 			}
 		})
 	}
 }
 
-func TestParseConfigSplitLenient(t *testing.T) {
-	// A non-integer or missing split is malformed and ignored, leaving Cols unset (0) so
-	// the caller falls back to the CLI/default rather than aborting the parse.
-	for _, in := range []string{"split abc\n", "split 1.5\n", "split\n"} {
-		cfg, err := Parse(strings.NewReader(in))
-		if err != nil {
-			t.Fatalf("Parse(%q) error: %v", in, err)
-		}
-
-		if cfg.Display.Cols != 0 {
-			t.Errorf("Parse(%q): Cols = %d, want 0 (unset)", in, cfg.Display.Cols)
-		}
-	}
-}
-
-func TestParseConfigScaleLenient(t *testing.T) {
-	// A non-numeric or missing scale is malformed and ignored, leaving Scale unset (0) so
-	// the caller falls back to the CLI/default rather than aborting the parse.
-	for _, in := range []string{"scale abc\n", "scale 5ms\n", "scale\n"} {
-		cfg, err := Parse(strings.NewReader(in))
-		if err != nil {
-			t.Fatalf("Parse(%q) error: %v", in, err)
-		}
-
-		if cfg.Display.Scale != 0 {
-			t.Errorf("Parse(%q): Scale = %g, want 0 (unset)", in, cfg.Display.Scale)
+// A number that is malformed or missing is left out, so monitoring falls back to the option
+// or the default rather than aborting the parse.
+func TestParseConfigNumbersLenient(t *testing.T) {
+	for _, in := range []string{
+		"split abc\n", "split 1.5\n", "split\n", "scale abc\n", "scale 5ms\n", "scale\n",
+	} {
+		if display := parsedDisplay(t, in); len(display) != 0 {
+			t.Errorf("Parse(%q) = %#v, want no setting", in, display)
 		}
 	}
 }
@@ -691,72 +682,42 @@ func TestParseConfigScaleLenient(t *testing.T) {
 // negative, non-finite, out of range): the frontend owns the RTT-bar and column rules,
 // so it validates and falls back to its default.
 func TestParseConfigNumbersRecordedAsWritten(t *testing.T) {
-	for _, c := range []struct {
-		in    string
-		scale float64
-		cols  int
-	}{
-		{"scale -3\nsplit -2\n", -3, -2},
-		{"scale 0\nsplit 0\n", 0, 0},
-		{"scale 1e300\n", 1e300, 0},
+	for in, want := range map[string][]config.Setting{
+		"scale -3\nsplit -2\n": {config.Scale(-3), config.Split(-2)},
+		"scale 0\nsplit 0\n":   {config.Scale(0), config.Split(0)},
+		"scale 1e300\n":        {config.Scale(1e300)},
+		"scale nan\n":          {config.Scale(math.NaN())},
 	} {
-		cfg, err := Parse(strings.NewReader(c.in))
-		if err != nil {
-			t.Fatalf("Parse(%q) error: %v", c.in, err)
+		if display := parsedDisplay(t, in); !slices.EqualFunc(display, want, sameSetting) {
+			t.Errorf("Parse(%q) = %#v, want %#v", in, display, want)
 		}
-
-		if cfg.Display.Scale != c.scale || cfg.Display.Cols != c.cols {
-			t.Errorf("Parse(%q) = scale %g split %d; want %g, %d",
-				c.in, cfg.Display.Scale, cfg.Display.Cols, c.scale, c.cols)
-		}
-	}
-
-	cfg, err := Parse(strings.NewReader("scale nan\n"))
-	if err != nil || !math.IsNaN(cfg.Display.Scale) {
-		t.Errorf(
-			"scale nan = %g, %v; want NaN recorded for the frontend to reject",
-			cfg.Display.Scale,
-			err,
-		)
 	}
 }
 
-// The last well-formed line of a directive wins; a malformed later line is ignored.
-func TestParseConfigLastDirectiveWins(t *testing.T) {
-	cfg, err := Parse(strings.NewReader(
-		"scale 5\nscale 2\nscale bogus\nsplit 3\nsplit 2\nglyph block\nglyph digit\n" +
-			"columns MIN=off\ncolumns MIN=on MAX=off\n",
-	))
-	if err != nil {
-		t.Fatal(err)
-	}
+// Every well-formed setting is kept, in the order written; which of them wins is for
+// config.Effective.
+func TestParseConfigKeepsEverySetting(t *testing.T) {
+	const in = "scale 5\nscale bogus\ncolumns MIN=off\nscale 2\ncolumns MIN=on MAX=off\n"
 
-	d := cfg.Display
-	if d.Scale != 2 || d.Cols != 2 || d.Glyph != "digit" || !d.Columns["MIN"] || d.Columns["MAX"] {
-		t.Errorf("display = %+v, want the last well-formed value of each directive", d)
+	want := []config.Setting{
+		config.Scale(5),
+		config.Column{Key: "MIN"},
+		config.Scale(2),
+		config.Column{Key: "MIN", Visible: true},
+		config.Column{Key: "MAX"},
+	}
+	if display := parsedDisplay(t, in); !slices.Equal(display, want) {
+		t.Errorf("Parse(%q) = %#v, want %#v", in, display, want)
 	}
 }
 
-// A directive written without its value is ignored, whichever directive it is: the
-// display keeps its defaults and the line does not become a target.
+// A directive written without its value is ignored, whichever directive it is: it sets
+// nothing and the line does not become a target.
 func TestParseConfigDirectiveWithoutValue(t *testing.T) {
 	for keyword := range directives {
-		t.Run(keyword, func(t *testing.T) {
-			cfg, err := Parse(strings.NewReader(keyword + "\nhost 1.2.3.4\n"))
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			d := cfg.Display
-			if d.Scale != 0 || d.Precision != "" || d.Glyph != "" || d.Cols != 0 ||
-				len(d.Columns) != 0 || d.SeparatorBlank {
-				t.Errorf("display = %+v, want the defaults", d)
-			}
-
-			if len(cfg.Lines) != 1 || target(t, cfg, 0).Name != "host" {
-				t.Fatalf("targets = %+v", cfg.Lines)
-			}
-		})
+		if display := parsedDisplay(t, keyword+"\n"); len(display) != 0 {
+			t.Errorf("Parse(%q) = %#v, want no setting", keyword, display)
+		}
 	}
 }
 
@@ -768,8 +729,8 @@ func TestParseConfigScaleFractional(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Display.Scale != 0.5 {
-		t.Errorf("Scale = %g, want 0.5", cfg.Display.Scale)
+	if want := []config.Setting{config.Scale(0.5)}; !slices.Equal(cfg.Display, want) {
+		t.Errorf("settings = %#v, want %#v", cfg.Display, want)
 	}
 }
 
@@ -890,10 +851,11 @@ func TestParseConfigStripsBOM(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Display.Scale != 5 {
+	if want := []config.Setting{config.Scale(5)}; !slices.Equal(cfg.Display, want) {
 		t.Errorf(
-			"Scale = %g, want 5 (BOM must not block the first-line directive)",
-			cfg.Display.Scale,
+			"settings = %#v, want %#v (BOM must not block the first-line directive)",
+			cfg.Display,
+			want,
 		)
 	}
 

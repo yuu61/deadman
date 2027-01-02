@@ -116,6 +116,7 @@ func countRejected(lines []Line) int {
 func (s *Service) buildRows(cfg config.Config) ([]entry, []Line) {
 	rows := make([]entry, 0, len(cfg.Lines))
 	table := make([]Line, 0, len(cfg.Lines))
+	gap := separatorBlank(cfg.Display)
 
 	var ids monitor.Numbering
 
@@ -126,7 +127,7 @@ func (s *Service) buildRows(cfg config.Config) ([]entry, []Line) {
 		case config.ColumnBreak:
 			table = append(table, ColumnBreak{Label: value.Label})
 		case config.Separator:
-			if cfg.Display.SeparatorBlank {
+			if gap {
 				table = withSeparatorGap(table)
 			}
 
@@ -155,6 +156,18 @@ func (s *Service) buildRows(cfg config.Config) ([]entry, []Line) {
 	}
 
 	return rows, table
+}
+
+// separatorBlank reports whether the settings ask for a gap before the separators; they do
+// not unless it is written.
+func separatorBlank(settings []config.Setting) bool {
+	for _, setting := range config.Effective(settings) {
+		if wanted, ok := setting.(config.SeparatorBlank); ok {
+			return bool(wanted)
+		}
+	}
+
+	return false
 }
 
 // withSeparatorGap ensures a gap without adding one at the beginning or

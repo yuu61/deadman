@@ -115,12 +115,15 @@ func readColumn(word string) (config.Setting, error) {
 	return config.Column{Key: strings.ToUpper(key), Visible: visible}, nil
 }
 
-// applyReadings records the settings of a directive line in d, skipping the words that are
-// none.
-func applyReadings(d *config.Display, readings []reading) {
+// settingsOf returns the settings of a directive line, without the words that are none.
+func settingsOf(readings []reading) []config.Setting {
+	var settings []config.Setting
+
 	for _, r := range readings {
 		if r.setting != nil {
-			d.Set(r.setting)
+			settings = append(settings, r.setting)
 		}
 	}
+
+	return settings
 }

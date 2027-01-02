@@ -55,40 +55,6 @@ func TestStatColumnWidths(t *testing.T) {
 	}
 }
 
-// buildVisible seeds every column shown, applies known overrides, and ignores
-// unknown keys.
-func TestBuildVisible(t *testing.T) {
-	v := buildVisible(map[string]bool{
-		"MIN": false, "BOGUS": false, "VIA": false, "HOSTNAME": false,
-	})
-
-	if !v["LOSS"] || !v["MAX"] {
-		t.Errorf("unspecified columns should stay shown: %+v", v)
-	}
-
-	if v["MIN"] {
-		t.Errorf("MIN override not applied: %+v", v)
-	}
-
-	// The structural VIA/HOSTNAME columns are seeded too, so their overrides apply,
-	// while the unspecified ADDRESS column keeps its shown default.
-	if v["VIA"] {
-		t.Errorf("VIA override not applied: %+v", v)
-	}
-
-	if v["HOSTNAME"] {
-		t.Errorf("HOSTNAME override not applied: %+v", v)
-	}
-
-	if !v["ADDRESS"] {
-		t.Errorf("unspecified ADDRESS should stay shown: %+v", v)
-	}
-
-	if _, ok := v["BOGUS"]; ok {
-		t.Errorf("unknown column should be ignored: %+v", v)
-	}
-}
-
 // A long-uptime SNT/FAIL count (>=10000) overflows the fixed 5-wide stat header. In the
 // single-column layout (no padCell safety net) that previously pushed the row past the
 // terminal width, so Bubble Tea clipped the oldest result glyph and bar-starts went

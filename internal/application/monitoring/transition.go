@@ -8,10 +8,10 @@ import (
 // What a session reports to its frontend besides its table: what a config read loaded
 // (Service.Open, and a ReloadApplied), and what applying an event did (Session.Update).
 
-// Loaded contains display directives and warnings from a config read. The session owns
+// Loaded contains the display settings, as written, and warnings from a config read. The session owns
 // the table lines and supplies their detached snapshots through Table.
 type Loaded struct {
-	Display  config.Display
+	Display  []config.Setting
 	Warnings []Diagnostic
 }
 
