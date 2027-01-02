@@ -17,41 +17,29 @@ import (
 
 const neighborReplySize = 4096
 
-// neighLookup requests one neighbor by interface and destination, without NLM_F_DUMP.
+// neighLookup requests one neighbor by interface and destination, without NLM_F_DUMP, and
+// waits for the kernel's answer until ctx ends.
 // A kernel/cache error is distinct from ENOENT (a gateway not yet resolved).
 func neighLookup(
 	ctx context.Context,
 	ifindex int,
 	ip net.IP,
 ) (net.HardwareAddr, nudState, error) {
-	ctx, cancel := context.WithTimeout(ctx, neighborResolveTimeout)
-	defer cancel()
-
-	err := ctx.Err()
-	if err != nil {
-		return nil, unix.NUD_NONE, err
-	}
-
 	request, family, err := neighborRequest(ifindex, ip)
 	if err != nil {
 		return nil, unix.NUD_NONE, err
 	}
 
-	f, err := neighborSocket(ctx)
+	f, err := neighborSocket()
 	if err != nil {
 		return nil, unix.NUD_NONE, err
 	}
 	defer func() { discard(f.Close()) }()
 
-	stop := interruptOnDone(ctx, f.SetDeadline)
+	stop := interruptOnDone(ctx, f)
 	defer stop()
 
 	raw, err := neighborQuery(f, request)
-
-	if ctx.Err() != nil {
-		return nil, unix.NUD_NONE, ctx.Err()
-	}
-
 	if err != nil {
 		return nil, unix.NUD_NONE, err
 	}
@@ -98,7 +86,7 @@ func neighborRequest(ifindex int, ip net.IP) ([]byte, int, error) {
 	return append(request, addr...), int(family), nil
 }
 
-func neighborSocket(ctx context.Context) (*os.File, error) {
+func neighborSocket() (*os.File, error) {
 	fd, err := unix.Socket(
 		unix.AF_NETLINK,
 		unix.SOCK_RAW|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC,
@@ -108,17 +96,7 @@ func neighborSocket(ctx context.Context) (*os.File, error) {
 		return nil, fmt.Errorf("open a netlink socket: %w", err)
 	}
 
-	f := os.NewFile(uintptr(fd), "neighbor")
-	deadline, _ := ctx.Deadline()
-
-	err = f.SetDeadline(deadline)
-	if err != nil {
-		discard(f.Close())
-
-		return nil, err
-	}
-
-	return f, nil
+	return os.NewFile(uintptr(fd), "neighbor"), nil
 }
 
 func neighborQuery(f *os.File, request []byte) ([]byte, error) {

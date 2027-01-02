@@ -434,18 +434,16 @@ func TestNexthopReplyWaitStartsAfterGatewayLookup(t *testing.T) {
 	}
 }
 
-// recordingWaiter answers a forced echo at once and records what it was asked to wait for.
+// recordingWaiter answers a forced echo at once and records what it was asked to wait for,
+// and until when.
 type recordingWaiter struct {
 	echo     sentEcho
 	deadline time.Time
 }
 
-func (w *recordingWaiter) wait(
-	_ context.Context,
-	echo sentEcho,
-	deadline time.Time,
-) (float64, error) {
-	w.echo, w.deadline = echo, deadline
+func (w *recordingWaiter) wait(ctx context.Context, echo sentEcho) (float64, error) {
+	w.echo = echo
+	w.deadline, _ = ctx.Deadline()
 
 	return 0.25, nil
 }

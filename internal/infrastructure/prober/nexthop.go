@@ -33,7 +33,7 @@ import (
 // forced target (unsendableOn): its build error says why. It is not a portability roadmap.
 //
 // Dispatch, egress selection, caching and the resolve→build→send→recv orchestration
-// are family-agnostic and live here. Shared ICMP IDs, tokens and deadlines live in icmp.go.
+// are family-agnostic and live here. Shared ICMP IDs, tokens and the reply wait live in icmp.go.
 
 // errGatewayUnresolved is a gateway whose link-layer address the neighbor cache never
 // learned: it did not answer ARP or NDP, so the forced path is down at its first hop.
@@ -76,9 +76,8 @@ type echoFamily interface {
 // replyWaiter blocks for the echo reply to one probe. close releases the listener.
 type replyWaiter interface {
 	// wait returns the RTT in milliseconds once the reply to echo arrives, or the error
-	// that ended the wait: a timeout once deadline passes with no match, or at once when ctx
-	// ends.
-	wait(ctx context.Context, echo sentEcho, deadline time.Time) (float64, error)
+	// that ended the wait: a timeout once ctx ends with no match.
+	wait(ctx context.Context, echo sentEcho) (float64, error)
 	close() error
 }
 
@@ -218,13 +217,8 @@ func (p *nexthopPinger) sendForced(ctx context.Context, fam echoFamily, dst net.
 
 	// The reply wait starts here, after both lookups, so their time is not taken from it;
 	// what runs before the send (socket setup) takes microseconds.
-	ctx, cancel := startReplyWait(ctx)
+	ctx, cancel := context.WithTimeout(ctx, icmpTimeout)
 	defer cancel()
-
-	deadline := probeDeadline(ctx)
-	if time.Until(deadline) <= 0 {
-		return probe.UnavailableResult()
-	}
 
 	id, seq, token := nextProbeID(), 1, newProbeToken()
 
@@ -251,7 +245,7 @@ func (p *nexthopPinger) sendForced(ctx context.Context, fam echoFamily, dst net.
 
 	echo := sentEcho{peer: dst, id: id, seq: seq, token: token, at: sent}
 
-	rtt, err := waiter.wait(ctx, echo, deadline)
+	rtt, err := waiter.wait(ctx, echo)
 	if err != nil {
 		p.invalidateMAC() // no reply: the gateway MAC may have changed; re-read the neighbor table next round.
 

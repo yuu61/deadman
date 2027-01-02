@@ -212,7 +212,7 @@ func TestNativeEchoOutlivesALargerForeignReply(t *testing.T) {
 		}
 	}
 
-	ctx, cancel := startReplyWait(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), icmpTimeout)
 	defer cancel()
 
 	waiting := row(probe.DirectPayloadSize)
@@ -222,11 +222,6 @@ func TestNativeEchoOutlivesALargerForeignReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-
-	err = conn.SetDeadline(probeDeadline(ctx))
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	if result := row(8972).sendNativeEcho(t.Context()); !result.IsSuccess() {
 		t.Fatalf("the larger row: %+v", result)
@@ -247,7 +242,7 @@ func TestNativeEchoOutlivesALargerForeignReply(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result := waiting.receiveNativeEcho(conn, loopback.IP, id, payload, start, kind)
+	result := waiting.receiveNativeEcho(ctx, conn, loopback.IP, id, payload, start, kind)
 	if !result.IsSuccess() {
 		t.Fatalf("the waiting row: %+v", result)
 	}
@@ -276,6 +271,8 @@ type congestedConn struct {
 	attempt  func()
 }
 
+func (*congestedConn) SetDeadline(time.Time) error { return nil }
+
 func (c *congestedConn) WriteTo(b []byte, _ net.Addr) (int, error) {
 	c.attempt()
 
@@ -300,7 +297,7 @@ func TestNativeEchoRetriesAFullQueue(t *testing.T) {
 			t.Fatalf("sent after %d attempts and %v: %v", attempts, start.Sub(began), err)
 		}
 
-		ctx, cancel := startReplyWait(t.Context())
+		ctx, cancel := context.WithTimeout(t.Context(), icmpTimeout)
 		defer cancel()
 
 		conn.refusals = math.MaxInt
@@ -356,7 +353,7 @@ func TestNativeEchoSkipsOversizedMessages(t *testing.T) {
 			p := &icmpPinger{privileged: true}
 			conn := &crowdedConn{oversized: 3, reply: tc.reply, from: &net.IPAddr{IP: peer}}
 
-			result := p.receiveNativeEcho(conn, peer, id, payload, time.Now(), kind)
+			result := p.receiveNativeEcho(t.Context(), conn, peer, id, payload, time.Now(), kind)
 			if result.Code != tc.want {
 				t.Fatalf("result = %+v, want code %v", result, tc.want)
 			}

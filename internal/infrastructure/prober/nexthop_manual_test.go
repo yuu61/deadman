@@ -30,11 +30,13 @@ package prober
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -418,6 +420,56 @@ func TestNexthopDownEgressAfterLossIsUnknown(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestNexthopSilentGatewayIsAlwaysLoss resolves gateways that never answer, over and over. A
+// lookup cut off as the time runs out must not read as one that failed: it would, now and
+// then, if the socket's clock ran out before the context's.
+func TestNexthopSilentGatewayIsAlwaysLoss(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+
+	requireIP(t)
+	setupNexthopTopology(t)
+
+	iface, err := net.InterfaceByName(nhVeth)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	transport, err := newLinkTransport()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		rounds   = 10
+		gateways = 20
+	)
+
+	for range rounds {
+		var wg sync.WaitGroup
+
+		for host := range byte(gateways) {
+			wg.Go(func() {
+				gateway := net.IPv4(10, 123, 45, 100+host)
+
+				mac, err := transport.resolveGateway(t.Context(), iface, gateway)
+				if !errors.Is(err, errGatewayUnresolved) {
+					t.Errorf(
+						"%s: MAC=%s error=%v, want %v",
+						gateway,
+						mac,
+						err,
+						errGatewayUnresolved,
+					)
+				}
+			})
+		}
+
+		wg.Wait()
 	}
 }
 

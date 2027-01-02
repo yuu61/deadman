@@ -1,7 +1,6 @@
 package prober
 
 import (
-	"context"
 	"crypto/rand"
 	"math"
 	"net"
@@ -91,16 +90,6 @@ func newProbeToken() []byte {
 	rand.Read(b)
 
 	return b
-}
-
-// probeDeadline is the earlier of the per-probe timeout and any caller deadline.
-func probeDeadline(ctx context.Context) time.Time {
-	deadline := time.Now().Add(icmpTimeout)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		return d
-	}
-
-	return deadline
 }
 
 // useICMPPrivileged reports, once per process, whether native ICMP should use the

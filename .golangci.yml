@@ -91,6 +91,9 @@ linters:
         # Bubble Tea が端末を握るので、標準出力への直接の書き込みは画面を壊す。
         - pattern: '^(fmt\.Print(|f|ln)|print|println)$'
         - pattern: '^log\.(Print|Fatal|Panic)(|f|ln)$'
+        # 待ちの時計は context だけにする。ソケットにも同じ期限を写すと、先に鳴ったほうを受ける側が見分けることに
+        # なる。context の終わりをソケットへ伝えるのは、prober の interruptOnDone だけ (exclusions で許す)。
+        - pattern: '\.Set(Read|Write|)Deadline$'
         # defer を飛ばして終わる。終了コードを決めるのは cmd/deadman の main だけ (exclusions で許す)。
         - pattern: '^os\.Exit$'
 
@@ -476,6 +479,9 @@ linters:
       - linters: [forbidigo]
         path: cmd/deadman/main\.go
         text: 'os\.Exit'
+      - linters: [forbidigo]
+        path: internal/infrastructure/prober/besteffort\.go|_test\.go
+        text: 'Deadline'
       # テストは標準エラーなどを差し替えて出力を受け取る。
       - linters: [reassign]
         path: _test\.go
