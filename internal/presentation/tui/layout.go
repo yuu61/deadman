@@ -238,22 +238,35 @@ func (m Model) scrollMetrics() viewport {
 }
 
 // fixedHeaderLines is the number of screen rows View renders above the scrollable
-// window: the centered title, the host-info line, the keys line, the lines of the
-// warnings, a blank separator, and the column header. Bubble Tea's renderer
+// window: the lines of the warnings and those around them (see nonWarnRows). Bubble Tea's renderer
 // truncates over-wide lines to the terminal width rather than wrapping them (see
 // standard_renderer flush), so each is exactly one row and this logical count is
 // exact.
 func (m Model) fixedHeaderLines() int {
-	return nonWarnLines + len(m.headerWarnings())
+	return m.nonWarnRows() + len(m.headerWarnings())
 }
 
-// nonWarnLines are the fixed header lines besides the warnings: the title, the host info,
-// the keys, the blank separator and the column header.
-const nonWarnLines = 5
+const (
+	// nonWarnLines are the fixed header lines besides the warnings: the title, the host info,
+	// the keys, the blank separator and the column header.
+	nonWarnLines = 5
+	// compactNonWarnLines are those of the compact header: the host info and the column header.
+	compactNonWarnLines = 2
+)
+
+// nonWarnRows is the number of fixed header lines besides the warnings, as the header is shown.
+func (m Model) nonWarnRows() int {
+	if m.compact {
+		return compactNonWarnLines
+	}
+
+	return nonWarnLines
+}
 
 // warningRows is the most rows the warnings may take: half of those the other header lines
-// leave, so no number of them can push the targets off the screen. A height not known yet
-// sets no limit.
+// leave, so no number of them can push the targets off the screen. The compact header leaves
+// them no more than the full one, since the rows it frees are for the targets. A height not
+// known yet sets no limit.
 func (m Model) warningRows() int {
 	if m.height <= 0 {
 		return math.MaxInt

@@ -635,34 +635,41 @@ func TestParseConfigSplit(t *testing.T) {
 	}
 }
 
-func TestParseSeparatorBlank(t *testing.T) {
-	for _, tc := range []struct {
-		input string
-		want  []config.Setting
-	}{
-		{"", nil},
-		{"separator_blank on\n", []config.Setting{config.SeparatorBlank(true)}},
-		{"separator_blank off\n", []config.Setting{config.SeparatorBlank(false)}},
-		{"SePaRaToR_BlAnK YeS ;# enabled\n", []config.Setting{config.SeparatorBlank(true)}},
-		{
-			"separator_blank 1\nseparator_blank NO\n",
-			[]config.Setting{config.SeparatorBlank(true), config.SeparatorBlank(false)},
-		},
-		{
-			"separator_blank on\nseparator_blank maybe\nseparator_blank\n",
-			[]config.Setting{config.SeparatorBlank(true)},
-		},
+// A switch is read in any of its spellings, and a value that is none of them is left out.
+func TestParseSwitches(t *testing.T) {
+	for keyword, to := range map[string]func(on bool) config.Setting{
+		"separator_blank": func(on bool) config.Setting { return config.SeparatorBlank(on) },
+		"compact_header":  func(on bool) config.Setting { return config.CompactHeader(on) },
 	} {
-		t.Run(tc.input, func(t *testing.T) {
-			cfg, err := Parse(strings.NewReader("host 192.0.2.1\n" + tc.input))
+		for values, want := range map[string][]config.Setting{
+			"on":             {to(true)},
+			"off":            {to(false)},
+			"YeS ;# enabled": {to(true)},
+			"1|NO":           {to(true), to(false)},
+			"on|maybe|":      {to(true)},
+		} {
+			var input strings.Builder
+
+			input.WriteString("host 192.0.2.1\n")
+
+			for value := range strings.SplitSeq(values, "|") {
+				input.WriteString(strings.ToUpper(keyword[:1]) + keyword[1:] + " " + value + "\n")
+			}
+
+			cfg, err := Parse(strings.NewReader(input.String()))
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if !slices.Equal(cfg.Display, tc.want) || len(cfg.Lines) != 1 {
-				t.Errorf("config = %+v, want one target and the settings %#v", cfg, tc.want)
+			if !slices.Equal(cfg.Display, want) || len(cfg.Lines) != 1 {
+				t.Errorf(
+					"%q = %+v, want one target and the settings %#v",
+					input.String(),
+					cfg,
+					want,
+				)
 			}
-		})
+		}
 	}
 }
 

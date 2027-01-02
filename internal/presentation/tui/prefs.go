@@ -16,6 +16,8 @@ type viewPrefs struct {
 	precIdx int           // index into precisionModes for the stat columns; cycled with 'p'.
 	bar     resultbar.Bar // RESULT-bar glyph set; cycled with 'b'.
 
+	compact bool // the header in one line; toggled with 'c'.
+
 	cols int // requested newspaper-column count ('['/']'); effectiveCols clamps it to the terminal width.
 }
 
@@ -63,6 +65,15 @@ func (p viewPrefs) adjustRTTScale(key string) viewPrefs {
 	default:
 		// Unreachable: handleViewKey routes only up/down/l here.
 	}
+
+	return p
+}
+
+// toggleMinMax shows both MIN and MAX unless both are already shown, and hides them then.
+func (p viewPrefs) toggleMinMax() viewPrefs {
+	show := !p.visible[colMin] || !p.visible[colMax]
+	p.visible[colMin] = show
+	p.visible[colMax] = show
 
 	return p
 }

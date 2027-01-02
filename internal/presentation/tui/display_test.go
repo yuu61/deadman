@@ -20,6 +20,7 @@ func TestDisplaySettings(t *testing.T) {
 		cols      int
 		precision string
 		bar       resultbar.Bar
+		compact   bool
 		hidden    string
 	}
 
@@ -67,6 +68,8 @@ func TestDisplaySettings(t *testing.T) {
 		{config.Glyph("digit"), bar(resultbar.BarDigit)},
 		{config.Glyph(""), nil},
 		{config.Glyph("digits"), nil},
+		{config.CompactHeader(true), with(func(p *prefs) { p.compact = true })},
+		{config.CompactHeader(false), &defaults},
 		{config.Column{Key: "HOSTNAME"}, with(func(p *prefs) { p.hidden = "HOSTNAME" })},
 		{config.Column{Key: "MIN"}, with(func(p *prefs) { p.hidden = "MIN" })},
 		{config.Column{Key: "MIN", Visible: true}, &defaults},
@@ -88,7 +91,7 @@ func TestDisplaySettings(t *testing.T) {
 		resolved := resolveDisplay([]config.Setting{c.setting}, nil, blocks)
 		got := prefs{
 			scale: resolved.scale, cols: resolved.cols, bar: resolved.bar,
-			precision: resolved.precMode().Label,
+			precision: resolved.precMode().Label, compact: resolved.compact,
 		}
 
 		for key, visible := range resolved.visible {

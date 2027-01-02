@@ -51,23 +51,34 @@ func (m Model) screen() string {
 // column too many shows only here, which is where the tests look for one (see checkLayout).
 func (m Model) fullScreen() string {
 	var sb strings.Builder
-	sb.WriteString(m.centerTitle()) // line 0: centered program name.
+
+	// The lines besides the warnings and the column header are counted by nonWarnRows.
+	if !m.compact {
+		sb.WriteString(m.centerTitle()) // centered program name.
+		sb.WriteByte('\n')
+	}
+
+	sb.WriteString(m.titleLine()) // host info (+spinner) and version.
 	sb.WriteByte('\n')
-	sb.WriteString(m.titleLine()) // line 1: host info (+spinner) and version.
-	sb.WriteByte('\n')
-	// line 2: scale + key legend, clipped to the width like scrollStatus so every View
-	// line fits the terminal (the renderer would clip it identically anyway).
-	sb.WriteString(ansi.Truncate(m.keysLine(), m.width, ""))
-	sb.WriteByte('\n')
+
+	if !m.compact {
+		// Scale + key legend, clipped to the width like scrollStatus so every View
+		// line fits the terminal (the renderer would clip it identically anyway).
+		sb.WriteString(ansi.Truncate(m.keysLine(), m.width, ""))
+		sb.WriteByte('\n')
+	}
 
 	for _, w := range m.headerWarnings() {
 		sb.WriteString(m.styleDown.Styled(w))
 		sb.WriteByte('\n')
 	}
 
+	if !m.compact {
+		sb.WriteByte('\n') // blank line before the column header(s).
+	}
+
 	vp := m.scrollMetrics()
 
-	sb.WriteByte('\n') // blank line before the column header(s).
 	sb.WriteString(m.renderTable(vp))
 	sb.WriteByte('\n')
 
@@ -102,9 +113,9 @@ func (m Model) renderTable(vp viewport) string {
 	}
 }
 
-// keysLine is the scale + key-legend line (line 2), factored into a method to sit
-// alongside the other fixed-line builders (centerTitle/titleLine/headerLine).
-func (m Model) keysLine() string {
+// scaleNote says how to read the RESULT bars and, for more than one newspaper column, how many
+// there are.
+func (m Model) scaleNote() string {
 	// In log mode the scale value is the window floor (not ms-per-step) and the factor
 	// sets the width, so relabel and surface the factor up front (clipped last, like the
 	// cols count below). The mode is read from the selected factor's LnBase, not the
@@ -113,28 +124,35 @@ func (m Model) keysLine() string {
 
 	var note string
 	if f.LnBase > 0 {
-		note = rear + fmt.Sprintf("RTT floor %sms %s.", scaleLabel(m.scale), f.Label)
+		note = fmt.Sprintf("RTT floor %sms %s.", scaleLabel(m.scale), f.Label)
 	} else {
-		note = rear + fmt.Sprintf("RTT Scale %sms.", scaleLabel(m.scale))
+		note = fmt.Sprintf("RTT Scale %sms.", scaleLabel(m.scale))
 	}
 
-	// The effective-vs-requested column count sits near the front, before the long
-	// key legend, so the width truncation (View clips lines, not wraps) never hides
-	// it: a request is clamped precisely on a narrow terminal, where a tail-appended
-	// hint would be the first thing cut.
 	if m.cols > 1 {
 		note += fmt.Sprintf(" cols %d/%d", m.effectiveCols(), m.cols)
 	}
 
-	// (b)ar is last so the legend keeps the width it fitted before the key existed; the
-	// active set is also visible in the bar itself, so it is the cheapest item to clip.
-	note += fmt.Sprintf(
-		" Keys: (q)uit (r)efresh (R)eload (m)in/max (v)ia (Up/Dn)scale (l)og (p)recision[%s] ([/])cols (b)ar[%s]",
+	return note
+}
+
+// keysLine is the scale + key-legend line, factored into a method to sit alongside the other
+// fixed-line builders (centerTitle/titleLine/headerLine).
+func (m Model) keysLine() string {
+	// The effective-vs-requested column count sits near the front, before the long
+	// key legend, so the width truncation (View clips lines, not wraps) never hides
+	// it: a request is clamped precisely on a narrow terminal, where a tail-appended
+	// hint would be the first thing cut.
+	//
+	// (b)ar and the keys after it are last so the legend keeps the width it fitted before
+	// they existed; what they switch shows on the screen itself, so they are the cheapest
+	// items to clip.
+	return rear + m.scaleNote() + fmt.Sprintf(
+		" Keys: (q)uit (r)efresh (R)eload (m)in/max (v)ia (Up/Dn)scale (l)og (p)recision[%s]"+
+			" ([/])cols (b)ar[%s] (c)ompact",
 		m.precMode().Label,
 		m.bar,
 	)
-
-	return note
 }
 
 // scaleLabel formats an RTT-bar scale for the keys line. FormatFloat with 'f' avoids
@@ -181,21 +199,25 @@ func versionLabel(v string) string {
 	return "[ver " + v + "]"
 }
 
-// titleLine keeps the version whole: a terminal too narrow for both clips the host facts
-// instead, and keeps the async spinner that shows probing is alive.
+// titleLine is the line that says where the screen is from: the host facts and the version. In
+// the compact header it stands for the whole header, so it also says how to read the bars. A
+// terminal too narrow for all of it clips the host facts, and keeps the version whole, the
+// scale, and the async spinner that shows probing is alive.
 func (m Model) titleLine() string {
 	label := versionLabel(m.opts.Version)
 	// Room for the host facts: the margins, the version and at least one space between.
 	room := m.width - len(rear) - len(arrow) - len(label) - 1
 
-	left := m.hostInfo
+	tail := ""
 	if m.async {
-		tail := " " + spinner(m.tick)
-		left = ansi.Truncate(left, max(room-len(tail), 0), "") + tail
-	} else {
-		left = ansi.Truncate(left, max(room, 0), "")
+		tail = " " + spinner(m.tick)
 	}
 
+	if m.compact {
+		tail += "  " + m.scaleNote()
+	}
+
+	left := ansi.Truncate(m.hostInfo, max(room-len(tail), 0), "") + tail
 	leftW := lipgloss.Width(left)
 	target := m.width - len(arrow) - len(label) // column where the version starts.
 	gap := max(target-(len(arrow)+leftW), 1)

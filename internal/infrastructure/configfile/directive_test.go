@@ -56,6 +56,7 @@ func TestDirectivesReadOneSettingForParseAndCheck(t *testing.T) {
 		"precision":       {"ms.1", config.Precision("ms.1")},
 		"split":           {"3", config.Split(3)},
 		"glyph":           {"digit", config.Glyph("digit")},
+		"compact_header":  {"on", config.CompactHeader(true)},
 		"separator_blank": {"on", config.SeparatorBlank(true)},
 	}
 
