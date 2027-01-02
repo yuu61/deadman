@@ -28,6 +28,12 @@ func (p *icmpPinger) listenNativeEcho(dest *net.IPAddr) (*nativeEchoConn, error)
 	}
 
 	if addr, ok := p.source.Addr(); ok {
+		// The net package resolves the zone again as it binds, and drops one it cannot.
+		_, err = scopeID(addr.Zone())
+		if err != nil {
+			return nil, err
+		}
+
 		source = addr.String()
 	}
 

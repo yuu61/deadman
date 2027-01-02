@@ -232,34 +232,6 @@ func TestResultClockStepFallback(t *testing.T) {
 	}
 }
 
-// TestZoneIndex pins F3's zone parsing: numeric scope ids and interface names both resolve,
-// and an unknown zone degrades to 0 (no zone) rather than erroring.
-func TestZoneIndex(t *testing.T) {
-	if got := zoneIndex("2"); got != 2 {
-		t.Errorf("numeric zone %q = %d, want 2", "2", got)
-	}
-
-	lo, err := net.InterfaceByName("lo")
-	if err != nil {
-		t.Skip("no lo interface")
-	}
-
-	if got := zoneIndex("lo"); got != lo.Index {
-		t.Errorf("named zone %q = %d, want %d", "lo", got, lo.Index)
-	}
-
-	if got := zoneIndex("nonexistent-if-zzz"); got != 0 {
-		t.Errorf("unknown zone = %d, want 0", got)
-	}
-
-	// An out-of-range numeric zone must not truncate into a bogus ZoneId; it degrades to 0.
-	for _, z := range []string{"-1", "4294967296", "99999999999999999999"} {
-		if got := zoneIndex(z); got != 0 {
-			t.Errorf("out-of-range zone %q = %d, want 0", z, got)
-		}
-	}
-}
-
 // TestLiteralAddrZone pins F3: a scoped IPv6 literal keeps its zone as an interface index;
 // a plain address has zone 0. A literal of another family than resolve_family never gets
 // here: Compile refuses it.
@@ -269,13 +241,14 @@ func TestLiteralAddrZone(t *testing.T) {
 		t.Skip("no lo interface")
 	}
 
-	ip, zone := literalAddr(netip.MustParseAddr("fe80::1%lo"))
-	if ip == nil || zone != lo.Index {
-		t.Fatalf("fe80::1%%lo -> ip=%v zone=%d, want zone=%d", ip, zone, lo.Index)
+	ip, zone, err := literalAddr(netip.MustParseAddr("fe80::1%lo"))
+	if err != nil || ip == nil || int(zone) != lo.Index {
+		t.Fatalf("fe80::1%%lo -> ip=%v zone=%d (%v), want zone=%d", ip, zone, err, lo.Index)
 	}
 
-	if _, zone = literalAddr(netip.MustParseAddr("192.0.2.1")); zone != 0 {
-		t.Fatalf("192.0.2.1 -> zone=%d, want zone=0", zone)
+	_, zone, err = literalAddr(netip.MustParseAddr("192.0.2.1"))
+	if err != nil || zone != 0 {
+		t.Fatalf("192.0.2.1 -> zone=%d (%v), want zone=0", zone, err)
 	}
 }
 
@@ -305,15 +278,9 @@ func TestAddrSockaddrKeepsZone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want, err := ipSockaddr(net.ParseIP("fe80::1"), lo.Index)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	g, gok := got.(*unix.SockaddrInet6)
-	w, wok := want.(*unix.SockaddrInet6)
-
-	if !gok || !wok || *g != *w {
-		t.Errorf("sockaddr = %+v, want %+v", got, want)
+	bound, ok := got.(*unix.SockaddrInet6)
+	if !ok || int(bound.ZoneId) != lo.Index ||
+		netip.AddrFrom16(bound.Addr) != netip.MustParseAddr("fe80::1") {
+		t.Errorf("sockaddr = %+v, want fe80::1 on interface %d", got, lo.Index)
 	}
 }

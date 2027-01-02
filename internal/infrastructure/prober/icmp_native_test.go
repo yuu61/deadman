@@ -19,12 +19,16 @@ import (
 )
 
 func TestNativeEchoLiteralPreservesZone(t *testing.T) {
+	zone := loopbackInterface(t).Name
 	p := &icmpPinger{
-		dest: compiled(t, probe.Spec{Addr: "fe80::1%en0", Params: probe.Direct{}}).Destination(),
+		dest: compiled(
+			t,
+			probe.Spec{Addr: "fe80::1%" + zone, Params: probe.Direct{}},
+		).Destination(),
 	}
 
 	resolved, err := p.resolveNativeEcho(t.Context())
-	if err != nil || resolved.Zone != "en0" || !resolved.IP.Equal(net.ParseIP("fe80::1")) {
+	if err != nil || resolved.Zone != zone || !resolved.IP.Equal(net.ParseIP("fe80::1")) {
 		t.Fatalf("scoped literal: %v, %v", resolved, err)
 	}
 

@@ -4,10 +4,8 @@ package prober
 
 import (
 	"fmt"
-	"math"
 	"net"
 	"os"
-	"strconv"
 	"syscall"
 
 	"golang.org/x/net/ipv4"
@@ -135,7 +133,7 @@ func (p *icmpPinger) bindNativeEchoSource(fd int) error {
 	if source.Is4() {
 		address = &unix.SockaddrInet4{Addr: source.As4()}
 	} else {
-		zone, err := nativeEchoZone(source.Zone())
+		zone, err := scopeID(source.Zone())
 		if err != nil {
 			return err
 		}
@@ -149,26 +147,4 @@ func (p *icmpPinger) bindNativeEchoSource(fd int) error {
 	}
 
 	return nil
-}
-
-func nativeEchoZone(name string) (uint32, error) {
-	if name == "" {
-		return 0, nil
-	}
-
-	number, err := strconv.ParseUint(name, 10, 32)
-	if err == nil {
-		return uint32(number), nil
-	}
-
-	iface, err := net.InterfaceByName(name)
-	if err != nil {
-		return 0, err
-	}
-
-	if iface.Index < 0 || iface.Index > math.MaxInt32 {
-		return 0, fmt.Errorf("invalid ICMP interface index %d", iface.Index)
-	}
-
-	return uint32(iface.Index), nil
 }

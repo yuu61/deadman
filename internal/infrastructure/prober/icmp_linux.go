@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -128,11 +127,9 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 // is already of the pinned family (Compile refuses one of another); a name resolves in the
 // resolve_family pin (network) to the resolver's first address, within resolveTimeout.
 // The resolver drops a zone, so only an address destination carries one.
-func (p *icmpPinger) resolve(ctx context.Context) (net.IP, int, error) {
+func (p *icmpPinger) resolve(ctx context.Context) (net.IP, uint32, error) {
 	if a, ok := p.dest.IP(); ok {
-		ip, zone := literalAddr(a)
-
-		return ip, zone, nil
+		return literalAddr(a)
 	}
 
 	name, _ := p.dest.Name()
@@ -148,34 +145,15 @@ func (p *icmpPinger) resolve(ctx context.Context) (net.IP, int, error) {
 	return net.IP(a.AsSlice()), 0, nil
 }
 
-// literalAddr is an address destination as the socket takes it: its bytes, and its IPv6
-// zone (scope) as an interface index, 0 without one.
-func literalAddr(a netip.Addr) (net.IP, int) {
-	zone := 0
-	if a.Zone() != "" {
-		zone = zoneIndex(a.Zone())
+// literalAddr is a written address as the socket takes it: its bytes, and its IPv6 zone
+// (scope) as an interface index, 0 without one.
+func literalAddr(a netip.Addr) (net.IP, uint32, error) {
+	zone, err := scopeID(a.Zone())
+	if err != nil {
+		return nil, 0, err
 	}
 
-	return net.IP(a.AsSlice()), zone
-}
-
-// zoneIndex resolves an IPv6 zone (scope) to an interface index, accepting both a numeric
-// scope id (fe80::1%2) and an interface name (fe80::1%eth0); 0 means "no zone".
-func zoneIndex(zone string) int {
-	// strconv.Atoi yields a 64-bit int; reject anything outside a valid (uint32) interface
-	// index so an out-of-range zone (e.g. %-1 or %4294967296) cannot truncate into a wrong
-	// ZoneId — it falls through to a no-zone (0) result instead.
-	idx, err := strconv.Atoi(zone)
-	if err == nil && idx >= 0 && idx <= math.MaxInt32 {
-		return idx
-	}
-
-	ifi, err := net.InterfaceByName(zone)
-	if err == nil {
-		return ifi.Index
-	}
-
-	return 0
+	return net.IP(a.AsSlice()), zone, nil
 }
 
 // icmpFamily captures the address-family-specific socket and parsing parameters, so the
@@ -583,7 +561,7 @@ func timespecToTime(b []byte) (time.Time, bool) {
 
 // ipSockaddr builds a unix.Sockaddr for ip, choosing the family from ip itself and setting
 // the IPv6 scope (zone) id when one is given.
-func ipSockaddr(ip net.IP, zoneID int) (unix.Sockaddr, error) {
+func ipSockaddr(ip net.IP, zoneID uint32) (unix.Sockaddr, error) {
 	if ip4 := ip.To4(); ip4 != nil {
 		var a [4]byte
 
@@ -601,25 +579,17 @@ func ipSockaddr(ip net.IP, zoneID int) (unix.Sockaddr, error) {
 
 	copy(a[:], ip16)
 
-	sa := &unix.SockaddrInet6{Addr: a}
-	// Bounded narrowing: a zoneID outside the uint32 interface-index range leaves ZoneId 0
-	// (no zone) rather than truncating. zoneIndex already filters numeric zones, so this is
-	// belt-and-suspenders that also keeps the int->uint32 conversion provably safe here.
-	if zoneID >= 0 && zoneID <= math.MaxInt32 {
-		sa.ZoneId = uint32(zoneID)
-	}
-
-	return sa, nil
+	return &unix.SockaddrInet6{Addr: a, ZoneId: zoneID}, nil
 }
 
 // addrSockaddr builds the sockaddr of a, a zone naming its interface as the IPv6 scope.
 func addrSockaddr(a netip.Addr) (unix.Sockaddr, error) {
-	zone := 0
-	if a.Zone() != "" {
-		zone = zoneIndex(a.Zone())
+	ip, zone, err := literalAddr(a)
+	if err != nil {
+		return nil, err
 	}
 
-	return ipSockaddr(net.IP(a.AsSlice()), zone)
+	return ipSockaddr(ip, zone)
 }
 
 // sockaddrIP extracts the IP from a recvmsg source address, or nil if unknown.

@@ -171,6 +171,12 @@ func (p *icmpPinger) resolveNativeEcho(ctx context.Context) (*net.IPAddr, error)
 	}
 
 	if a, ok := p.dest.IP(); ok {
+		// x/net resolves the zone again as it sends, and drops one it cannot.
+		_, err = scopeID(a.Zone())
+		if err != nil {
+			return nil, err
+		}
+
 		return &net.IPAddr{IP: net.IP(a.AsSlice()), Zone: a.Zone()}, nil
 	}
 
