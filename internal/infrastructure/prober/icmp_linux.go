@@ -68,7 +68,7 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 	// The reply wait starts after the lookup, so the lookup's time is not taken from it.
 	// What runs from here to the send (socket setup) takes microseconds. It bounds the send
 	// too (a poller wait on a full buffer).
-	ctx, cancel := context.WithTimeout(ctx, icmpTimeout)
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
 	fam := familyOf(ip)
@@ -114,7 +114,7 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 
 // resolve turns the destination into an IP plus an IPv6 zone (scope) index. An address
 // is already of the pinned family (Compile refuses one of another); a name resolves in the
-// resolve_family pin (network) to the resolver's first address, within resolveTimeout.
+// resolve_family pin (network) to the resolver's first address.
 // The resolver drops a zone, so only an address destination carries one.
 func (p *icmpPinger) resolve(ctx context.Context) (net.IP, uint32, error) {
 	if a, ok := p.dest.IP(); ok {
@@ -123,10 +123,7 @@ func (p *icmpPinger) resolve(ctx context.Context) (net.IP, uint32, error) {
 
 	name, _ := p.dest.Name()
 
-	ctx, cancel := context.WithTimeout(ctx, resolveTimeout)
-	defer cancel()
-
-	a, err := lookupFirst(ctx, p.network, name)
+	a, err := lookupFirst(ctx, p.network, name, p.timeout)
 	if err != nil {
 		return nil, 0, errAddrFamily
 	}

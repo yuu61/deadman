@@ -43,6 +43,32 @@ func TestParseTargetPingOptions(t *testing.T) {
 	}
 }
 
+// Every method this host sends itself takes timeout= as the wait for the answer.
+func TestParseTargetTimeout(t *testing.T) {
+	input := "direct 192.0.2.1 timeout=3\n" +
+		"forced 192.0.2.1 probe=nexthop nexthop=192.0.2.254 timeout=3\n" +
+		"web 192.0.2.1 probe=tcp port=443 timeout=3\n" +
+		"h3 192.0.2.1 probe=quic timeout=3\n"
+
+	cfg, err := Parse(strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := probe.TimeoutAfter(3 * time.Second)
+
+	for i, got := range []probe.Timeout{
+		params[probe.Direct](t, target(t, cfg, 0).Params).Timeout,
+		params[probe.Nexthop](t, target(t, cfg, 1).Params).Timeout,
+		params[probe.TCP](t, target(t, cfg, 2).Params).Timeout,
+		params[probe.QUIC](t, target(t, cfg, 3).Params).Timeout,
+	} {
+		if got != want {
+			t.Errorf("line %d: timeout = %v, want %v", i+1, got, want)
+		}
+	}
+}
+
 func TestCheckRejectsInvalidPingOptions(t *testing.T) {
 	for _, attrs := range []string{
 		"size=huge", "size=0", "size=65508", "size=1.5", "df=maybe", "size=24 size=48", "df=",
@@ -53,6 +79,8 @@ func TestCheckRejectsInvalidPingOptions(t *testing.T) {
 		"probe=ssh relay=r os=JUNOS timeout=NaN", "probe=ssh relay=r os=JUNOS timeout=Inf",
 		"probe=ssh relay=r os=JUNOS timeout=9999999999999999999999",
 		"probe=ssh relay=r os=JUNOS timeout=1h", "probe=ssh relay=r os=JUNOS timeout=1h2",
+		"timeout=0", "timeout=1000", "timeout=3s", "probe=tcp port=443 timeout=0.001",
+		"probe=netns relay=ns1 timeout=3",
 	} {
 		problems, err := Check(strings.NewReader("h 192.0.2.1 "+attrs), acceptSetting)
 		if err != nil || len(problems) != 1 {

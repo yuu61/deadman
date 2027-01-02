@@ -85,8 +85,8 @@ func TestQUICReachableIPv6(t *testing.T) {
 	t.Logf("IPv6 literal dial: rtt=%.3fms", res.RTT)
 }
 
-// TestQUICUnreachable dials a peer that never answers and expects target loss at
-// quicTimeout — not a hang, not a success and not an unknown result. The peer is a UDP
+// TestQUICUnreachable dials a peer that never answers and expects target loss at the
+// default timeout — not a hang, not a success and not an unknown result. The peer is a UDP
 // socket on this host that nobody reads: an address outside it could be refused by the
 // local route, which is rightly unknown.
 func TestQUICUnreachable(t *testing.T) {
@@ -111,6 +111,8 @@ func TestQUICUnreachable(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	const timeout = 5 * time.Second
+
 	start := time.Now()
 	res := p.Send(t.Context())
 	elapsed := time.Since(start)
@@ -121,8 +123,8 @@ func TestQUICUnreachable(t *testing.T) {
 
 	t.Logf("unreachable failed as expected in %v", elapsed)
 
-	if elapsed > quicTimeout+2*time.Second {
-		t.Errorf("probe overran its timeout: %v (quicTimeout=%v)", elapsed, quicTimeout)
+	if elapsed > timeout+2*time.Second {
+		t.Errorf("probe overran its timeout: %v (%v)", elapsed, timeout)
 	}
 }
 

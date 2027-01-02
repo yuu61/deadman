@@ -49,14 +49,10 @@ func TestBSDNativeEchoLoopback(t *testing.T) {
 				t.Run(
 					fmt.Sprintf("%s/raw=%t/size=%d", address, privileged, size),
 					func(t *testing.T) {
-						p := &icmpPinger{
-							dest: compiled(
-								t,
-								probe.Spec{Addr: address, Params: probe.Direct{}},
-							).Destination(),
-							privileged: privileged,
-							echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},
-						}
+						p := directPinger(t, address, probe.Direct{
+							Echo: probe.EchoOptions{Size: probe.PayloadBytes(size)},
+						})
+						p.privileged = privileged
 
 						// Check support and permissions before requiring a successful probe.
 						fd := openBSDTestEchoSocket(t, p, address)
@@ -83,13 +79,8 @@ func TestBSDNativeIPv6EchoByInterface(t *testing.T) {
 
 	for _, privileged := range []bool{false, true} {
 		t.Run("raw="+strconv.FormatBool(privileged), func(t *testing.T) {
-			direct := probe.Direct{Source: probe.SourceInterface("lo0")}
-			p := &icmpPinger{
-				dest:       compiled(t, probe.Spec{Addr: address, Params: direct}).Destination(),
-				source:     direct.Source,
-				privileged: privileged,
-				echo:       probe.EchoOptions{Size: probe.PayloadBytes(probe.DirectPayloadSize)},
-			}
+			p := directPinger(t, address, probe.Direct{Source: probe.SourceInterface("lo0")})
+			p.privileged = privileged
 
 			discard(
 				unix.Close(openBSDTestEchoSocket(t, p, address)),

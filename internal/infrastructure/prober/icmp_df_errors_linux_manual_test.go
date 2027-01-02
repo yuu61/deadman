@@ -63,7 +63,7 @@ func TestICMPQueuedErrors(t *testing.T) {
 			}
 			defer func() { discard(conn.f.Close()) }()
 
-			timeout := icmpTimeout
+			timeout := time.Second
 			if !tc.reply {
 				timeout = 50 * time.Millisecond
 			}

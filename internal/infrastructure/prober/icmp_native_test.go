@@ -18,24 +18,34 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
+// directPinger is the direct probe of a compiled plan, whether or not this OS can send it.
+func directPinger(t *testing.T, address string, params probe.Direct) *icmpPinger {
+	t.Helper()
+
+	plan := compiled(t, probe.Spec{Addr: address, Params: params})
+
+	direct, ok := plan.Params().(probe.Direct)
+	if !ok {
+		t.Fatalf("unexpected parameters %T", plan.Params())
+	}
+
+	return newICMPPinger(plan.Destination(), direct)
+}
+
 func TestNativeEchoLiteralPreservesZone(t *testing.T) {
 	zone := loopbackInterface(t).Name
-	p := &icmpPinger{
-		dest: compiled(
-			t,
-			probe.Spec{Addr: "fe80::1%" + zone, Params: probe.Direct{}},
-		).Destination(),
-	}
+	p := directPinger(t, "fe80::1%"+zone, probe.Direct{})
 
 	resolved, err := p.resolveNativeEcho(t.Context())
 	if err != nil || resolved.Zone != zone || !resolved.IP.Equal(net.ParseIP("fe80::1")) {
 		t.Fatalf("scoped literal: %v, %v", resolved, err)
 	}
 
-	unknown := probe.Spec{Addr: "fe80::1%" + noSuchZone, Params: probe.Direct{}}
-	p = &icmpPinger{dest: compiled(t, unknown).Destination()}
-
-	resolved, err = p.resolveNativeEcho(t.Context())
+	resolved, err = directPinger(
+		t,
+		"fe80::1%"+noSuchZone,
+		probe.Direct{},
+	).resolveNativeEcho(t.Context())
 	if err == nil {
 		t.Fatalf("unknown zone: resolved %v, want an error", resolved)
 	}
@@ -48,17 +58,12 @@ func TestNativeEchoNameTakesResolversFirstAddress(t *testing.T) {
 
 	name := "dual-stack.example.invalid."
 
-	first, err := lookupFirst(t.Context(), networkAny, name)
+	first, err := lookupFirst(t.Context(), networkAny, name, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	p := &icmpPinger{
-		dest:    compiled(t, probe.Spec{Addr: name, Params: probe.Direct{}}).Destination(),
-		network: resolveNetwork(probe.FamilyUnknown),
-	}
-
-	resolved, err := p.resolveNativeEcho(t.Context())
+	resolved, err := directPinger(t, name, probe.Direct{}).resolveNativeEcho(t.Context())
 	if err != nil || !resolved.IP.Equal(net.IP(first.AsSlice())) {
 		t.Fatalf(
 			"resolved %v (%v), want the resolver's first address %v",
@@ -134,15 +139,12 @@ func TestNativeEchoScopedLoopback(t *testing.T) {
 
 		for _, size := range []int{24, 8972} {
 			t.Run(strconv.Itoa(size), func(t *testing.T) {
-				p := &icmpPinger{
-					dest: compiled(
-						t,
-						probe.Spec{Addr: "::1", Params: probe.Direct{}},
-					).Destination(),
-					source:     probe.SourceAddr(source),
-					privileged: true,
-					echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},
-				}
+				p := directPinger(t, "::1", probe.Direct{
+					Source: probe.SourceAddr(source),
+					Echo:   probe.EchoOptions{Size: probe.PayloadBytes(size)},
+				})
+				p.privileged = true
+
 				if result := p.sendNativeEcho(t.Context()); !result.IsSuccess() {
 					t.Fatalf("scoped loopback: %+v", result)
 				}
@@ -177,14 +179,9 @@ func TestNativeEchoLoopback(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				p := &icmpPinger{
-					dest: compiled(
-						t,
-						probe.Spec{Addr: address, Params: probe.Direct{}},
-					).Destination(),
-					privileged: useICMPPrivileged(),
-					echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},
-				}
+				p := directPinger(t, address, probe.Direct{
+					Echo: probe.EchoOptions{Size: probe.PayloadBytes(size)},
+				})
 				if result := p.sendNativeEcho(t.Context()); !result.IsSuccess() {
 					t.Fatalf("loopback: %+v", result)
 				}
@@ -202,20 +199,15 @@ func TestNativeEchoOutlivesALargerForeignReply(t *testing.T) {
 
 	loopback := net.IPAddr{IP: net.IPv4(127, 0, 0, 1)}
 	row := func(size int) *icmpPinger {
-		return &icmpPinger{
-			dest: compiled(
-				t,
-				probe.Spec{Addr: loopback.String(), Params: probe.Direct{}},
-			).Destination(),
-			privileged: useICMPPrivileged(),
-			echo:       probe.EchoOptions{Size: probe.PayloadBytes(size)},
-		}
+		return directPinger(t, loopback.String(), probe.Direct{
+			Echo: probe.EchoOptions{Size: probe.PayloadBytes(size)},
+		})
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), icmpTimeout)
-	defer cancel()
-
 	waiting := row(probe.DirectPayloadSize)
+
+	ctx, cancel := context.WithTimeout(t.Context(), waiting.timeout)
+	defer cancel()
 
 	conn, err := waiting.listenNativeEcho(&loopback)
 	if err != nil {
@@ -297,7 +289,7 @@ func TestNativeEchoRetriesAFullQueue(t *testing.T) {
 			t.Fatalf("sent after %d attempts and %v: %v", attempts, start.Sub(began), err)
 		}
 
-		ctx, cancel := context.WithTimeout(t.Context(), icmpTimeout)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 
 		conn.refusals = math.MaxInt

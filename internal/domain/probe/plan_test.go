@@ -295,10 +295,11 @@ func TestCompileResolvesParams(t *testing.T) {
 				Params: QUIC{},
 			},
 			QUIC{
-				Port:   PortNumber(443),
-				ALPN:   "h3",
-				SNI:    "host",
-				Verify: VerifyDisabled,
+				Port:    PortNumber(443),
+				ALPN:    "h3",
+				SNI:     "host",
+				Verify:  VerifyDisabled,
+				Timeout: TimeoutAfter(5 * time.Second),
 			},
 		},
 
@@ -308,10 +309,11 @@ func TestCompileResolvesParams(t *testing.T) {
 				Params: QUIC{},
 			},
 			QUIC{
-				Port:   PortNumber(443),
-				ALPN:   "h3",
-				Family: FamilyIPv6,
-				Verify: VerifyDisabled,
+				Port:    PortNumber(443),
+				ALPN:    "h3",
+				Family:  FamilyIPv6,
+				Verify:  VerifyDisabled,
+				Timeout: TimeoutAfter(5 * time.Second),
 			},
 		},
 
@@ -353,7 +355,7 @@ func TestCompileResolvesParams(t *testing.T) {
 			},
 			Direct{
 				Source: SourceAddr(netip.MustParseAddr("fe80::9%eth0")), Family: FamilyIPv6,
-				Echo: EchoOptions{Size: PayloadBytes(24)},
+				Echo: EchoOptions{Size: PayloadBytes(24)}, Timeout: TimeoutAfter(time.Second),
 			},
 		},
 

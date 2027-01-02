@@ -92,7 +92,7 @@ func (c stuckConn) WriteTo([]byte, net.Addr) (int, error) {
 
 func TestNativeEchoSendEndsWithItsTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), icmpTimeout)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 
 		_, err := writeNativeEcho(ctx, stuckConn{deadline: make(chan struct{})}, nil, &net.IPAddr{})

@@ -118,6 +118,7 @@ type nexthopPinger struct {
 	transport linkTransport
 	// privileged reports that the raw sockets open, which a forced echo is sent and read on.
 	privileged bool
+	timeout    time.Duration // the wait for the reply, counted from the send.
 
 	mu        sync.Mutex
 	egress    *net.Interface
@@ -168,11 +169,12 @@ func newNexthopPinger(dest probe.Destination, n probe.Nexthop) (probe.Pinger, er
 		source:     n.Source,
 		transport:  transport,
 		privileged: useICMPPrivileged(),
+		timeout:    n.Timeout.Duration(),
 	}, nil
 }
 
-// Send resolves the name and the gateway, each on its own bound (resolveTimeout,
-// neighborResolveTimeout), before the reply wait starts, so neither shortens it. Generation
+// Send resolves the name and the gateway, each on its own bound (see
+// lookupFirst, neighborResolveTimeout), before the reply wait starts, so neither shortens it. Generation
 // cancellation stops each phase without waiting for its bound.
 //
 // Without the raw sockets no echo can be sent, so nothing is looked up either: resolving
@@ -187,7 +189,7 @@ func (p *nexthopPinger) Send(ctx context.Context) probe.Result {
 	// source selection diverge. The plan fixes the probe's family to the gateway's; a
 	// name with no address in it (e.g. an IPv6-only name behind an IPv4 gateway) cannot
 	// be force-routed, which says nothing about the target.
-	dst := resolveInFamily(ctx, p.dest, p.family)
+	dst := resolveInFamily(ctx, p.dest, p.family, p.timeout)
 	if dst == nil {
 		return probe.UnavailableResult()
 	}
@@ -217,7 +219,7 @@ func (p *nexthopPinger) sendForced(ctx context.Context, fam echoFamily, dst net.
 
 	// The reply wait starts here, after both lookups, so their time is not taken from it;
 	// what runs before the send (socket setup) takes microseconds.
-	ctx, cancel := context.WithTimeout(ctx, icmpTimeout)
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
 	id, seq, token := nextProbeID(), 1, newProbeToken()
@@ -342,18 +344,21 @@ func (p *nexthopPinger) reset() {
 // (Compile refuses either, since the egress is chosen from the gateway). Forcing pins the
 // family because ARP/IPv4 and NDP/IPv6 cannot be mixed: a name that resolves only to the
 // other family is reported unreachable rather than probed via a path the next-hop cannot
-// serve. A name takes the resolver's first address in that family, within resolveTimeout.
-func resolveInFamily(ctx context.Context, dest probe.Destination, fam probe.Family) net.IP {
+// serve. A name takes the resolver's first address in that family.
+// The lookup's budget follows wait, as lookupFirst says.
+func resolveInFamily(
+	ctx context.Context,
+	dest probe.Destination,
+	fam probe.Family,
+	wait time.Duration,
+) net.IP {
 	if a, ok := dest.IP(); ok {
 		return net.IP(a.AsSlice())
 	}
 
 	name, _ := dest.Name()
 
-	ctx, cancel := context.WithTimeout(ctx, resolveTimeout)
-	defer cancel()
-
-	a, err := lookupFirst(ctx, resolveNetwork(fam), name)
+	a, err := lookupFirst(ctx, resolveNetwork(fam), name, wait)
 	if err != nil {
 		return nil
 	}

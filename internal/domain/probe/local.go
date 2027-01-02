@@ -34,8 +34,9 @@ type Direct struct {
 	Source Source // source=: the source address or interface; omitted lets the kernel choose.
 	// Family is resolve_family=: the family a name resolves in. Omitted (FamilyUnknown), it
 	// is a literal's family, or a source address's, or else either.
-	Family Family
-	Echo   EchoOptions
+	Family  Family
+	Echo    EchoOptions
+	Timeout Timeout // timeout=: how long to wait for the reply.
 }
 
 func (Direct) local() {}
@@ -60,6 +61,11 @@ func (d Direct) compile(dest Destination) (Params, error) {
 		return nil, err
 	}
 
+	d.Timeout, err = d.Timeout.resolveWait(echoWait)
+	if err != nil {
+		return nil, err
+	}
+
 	return d, nil
 }
 
@@ -72,8 +78,9 @@ func (d Direct) identity(b *strings.Builder) {
 // TCP measures connection establishment (MethodTCP). A hostname defaults to IPv4;
 // resolve_family can pin it to IPv6. An IP literal fixes its own family.
 type TCP struct {
-	Port   Port // port=: the destination port; required.
-	Family Family
+	Port    Port // port=: the destination port; required.
+	Family  Family
+	Timeout Timeout // timeout=: how long to wait for the connection.
 }
 
 func (TCP) local() {}
@@ -95,7 +102,12 @@ func (t TCP) compile(dest Destination) (Params, error) {
 		family = FamilyIPv4
 	}
 
-	t.Port, t.Family = port, family
+	timeout, err := t.Timeout.resolveWait(handshakeWait)
+	if err != nil {
+		return nil, err
+	}
+
+	t.Port, t.Family, t.Timeout = port, family, timeout
 
 	return t, nil
 }
@@ -113,7 +125,8 @@ type QUIC struct {
 	Family Family // resolve_family=, as for Direct.
 	// Verify is verify=, off by default: QUIC probes commonly target an endpoint by IP,
 	// where a certificate check would fail every probe.
-	Verify Verification
+	Verify  Verification
+	Timeout Timeout // timeout=: how long to wait for the handshake.
 }
 
 func (QUIC) local() {}
@@ -153,6 +166,11 @@ func (q QUIC) compile(dest Destination) (Params, error) {
 		q.SNI = name
 	}
 
+	q.Timeout, err = q.Timeout.resolveWait(handshakeWait)
+	if err != nil {
+		return nil, err
+	}
+
 	return q, nil
 }
 
@@ -172,7 +190,8 @@ type Nexthop struct {
 	// Source is source=: an interface fixes the egress, an address the source (of the
 	// gateway's family, without a zone). An IPv6 link-local gateway is on-link on every
 	// interface, so it needs the interface.
-	Source Source
+	Source  Source
+	Timeout Timeout // timeout=: how long to wait for the reply once the gateway is resolved.
 }
 
 // Family returns the family the probe is forced in: the gateway's.
@@ -210,6 +229,11 @@ func (n Nexthop) compile(dest Destination) (Params, error) {
 	}
 
 	n.Source = src
+
+	n.Timeout, err = n.Timeout.resolveWait(echoWait)
+	if err != nil {
+		return nil, err
+	}
 
 	return n, nil
 }

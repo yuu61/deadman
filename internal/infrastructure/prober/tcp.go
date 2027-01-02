@@ -9,14 +9,13 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-const tcpTimeout = 5 * time.Second
-
 // tcpPinger opens and closes one ordinary TCP connection per probe. No external
 // command or raw socket is needed. Only an established connection confirms a response.
 type tcpPinger struct {
 	dest    probe.Destination
 	port    string
-	network string // LookupNetIP network, fixed by Compile.
+	network string        // LookupNetIP network, fixed by Compile.
+	timeout time.Duration // the wait for the connection, apart from the name lookup.
 	dial    func(context.Context, string, string) (net.Conn, error)
 }
 
@@ -27,27 +26,29 @@ func newTCPPinger(dest probe.Destination, params probe.TCP) *tcpPinger {
 		dest:    dest,
 		port:    params.Port.String(),
 		network: resolveNetwork(params.Family),
+		timeout: params.Timeout.Duration(),
 		dial:    dialer.DialContext,
 	}
 }
 
 func (p *tcpPinger) Send(ctx context.Context) probe.Result {
-	ctx, cancel := context.WithTimeout(ctx, tcpTimeout)
-	defer cancel()
-
-	addr, err := resolveProbeAddress(ctx, p.dest, p.port, p.network)
+	addr, err := resolveProbeAddress(ctx, p.dest, p.port, p.network, p.timeout)
 	if err != nil {
 		return probe.UnavailableResult()
 	}
 
+	wait, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+
 	start := time.Now()
-	conn, err := p.dial(ctx, "tcp", addr)
+	conn, err := p.dial(wait, "tcp", addr)
 	rtt := float64(time.Since(start).Microseconds()) / usPerMs
 
 	if err == nil {
 		discard(conn.Close())
 	}
 
+	// Not under wait, which may run out right after a notice that came late in it.
 	return tcpDialResult(err, rtt, func() bool { return p.routeFails(ctx, addr) })
 }
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCompilePortBoundaries(t *testing.T) {
@@ -22,8 +23,11 @@ func TestCompilePortBoundaries(t *testing.T) {
 		port := PortNumber(c.number)
 		// Explicit resolved parameters also check that a valid port is preserved.
 		for _, params := range []Params{
-			TCP{Port: port, Family: FamilyIPv4},
-			QUIC{Port: port, Family: FamilyIPv4, ALPN: "h3", Verify: VerifyDisabled},
+			TCP{Port: port, Family: FamilyIPv4, Timeout: TimeoutAfter(time.Second)},
+			QUIC{
+				Port: port, Family: FamilyIPv4, ALPN: "h3", Verify: VerifyDisabled,
+				Timeout: TimeoutAfter(time.Second),
+			},
 			RouterOS{
 				Host: "router", Port: port, Scheme: "https",
 				Username: "user", Password: "secret", Verify: VerifyEnabled,

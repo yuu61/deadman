@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"testing"
+	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 
@@ -172,7 +173,7 @@ func TestResolveProbeAddressFamilyAndFirstAnswer(t *testing.T) {
 				probe.Spec{Addr: "monitor.example.invalid.", Params: probe.Direct{}},
 			).Destination()
 
-			got, err := resolveProbeAddress(t.Context(), dest, "443", c.network)
+			got, err := resolveProbeAddress(t.Context(), dest, "443", c.network, time.Second)
 			if err != nil || got != c.want {
 				t.Fatalf("resolved endpoint = %q, %v; want %q", got, err, c.want)
 			}

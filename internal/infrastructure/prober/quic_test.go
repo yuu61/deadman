@@ -133,8 +133,8 @@ func TestNewQUICPinger(t *testing.T) {
 			}
 
 			// quic-go must not give up on a silent peer before the probe does.
-			if idle := p.config.HandshakeIdleTimeout; idle <= quicTimeout {
-				t.Errorf("HandshakeIdleTimeout = %v, want more than %v", idle, quicTimeout)
+			if idle := p.config.HandshakeIdleTimeout; idle <= p.timeout {
+				t.Errorf("HandshakeIdleTimeout = %v, want more than %v", idle, p.timeout)
 			}
 		})
 	}
