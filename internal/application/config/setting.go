@@ -25,6 +25,9 @@ type Glyph string
 // CompactHeader is a written choice between the header in one line and in full.
 type CompactHeader bool
 
+// Timeline is a written choice whether the result bars carry time marks.
+type Timeline bool
+
 // SeparatorBlank controls the automatic blank before non-leading separator rows.
 type SeparatorBlank bool
 
@@ -39,6 +42,7 @@ func (Split) kind() Setting          { return Split(0) }
 func (Precision) kind() Setting      { return Precision("") }
 func (Glyph) kind() Setting          { return Glyph("") }
 func (CompactHeader) kind() Setting  { return CompactHeader(false) }
+func (Timeline) kind() Setting       { return Timeline(false) }
 func (SeparatorBlank) kind() Setting { return SeparatorBlank(false) }
 func (c Column) kind() Setting       { return Column{Key: c.Key} }
 

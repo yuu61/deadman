@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
@@ -29,6 +30,44 @@ func TestSnapshotRemainsIndependentAcrossMutationAndRingWrap(t *testing.T) {
 
 	if view.Len() != 1 || view.At(0).RTT != 7 {
 		t.Fatal("later entity mutation changed the retained snapshot")
+	}
+}
+
+// Every retained result keeps when its probe was sent, in the entity's snapshot and in one
+// that follows it by Advance alike, past the history's bound and across a reload. A reset
+// between a probe and its result does not lose the time.
+func TestResultsKeepWhenTheirProbeWasSent(t *testing.T) {
+	begin := time.Date(2027, time.January, 3, 12, 0, 0, 0, time.UTC)
+	target := NewTarget("row#1", "web", "192.0.2.1")
+	following := target.Snapshot()
+
+	const probes = historyCap + 3
+
+	for i := range probes {
+		target.Start(begin.Add(time.Duration(i) * time.Second))
+		following = following.Advance(target.Consume(probe.SuccessResult(float64(i))))
+	}
+
+	fresh := NewTarget("row#1", "web", "192.0.2.1")
+	Carry([]*Target{fresh}, []*Target{target})
+
+	for name, view := range map[string]Snapshot{
+		"snapshot": target.Snapshot(), "advanced": following, "carried": fresh.Snapshot(),
+	} {
+		for i := range view.Len() {
+			want := begin.Add(time.Duration(view.At(i).RTT) * time.Second)
+			if got := view.SentAt(i); !got.Equal(want) {
+				t.Fatalf("%s: result %d was sent at %v, want %v", name, i, got, want)
+			}
+		}
+	}
+
+	target.Start(begin)
+	target.Refresh()
+	target.Consume(probe.FailedResult())
+
+	if view := target.Snapshot(); view.Len() != 1 || !view.SentAt(0).Equal(begin) {
+		t.Errorf("after a reset the history is %+v, want the one result sent at %v", view, begin)
 	}
 }
 

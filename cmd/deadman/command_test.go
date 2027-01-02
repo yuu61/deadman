@@ -263,7 +263,13 @@ func instantCommandService(configPath, logDir string) (*monitoring.Service, *log
 func queueCommandReadings(t *testing.T, m tui.Model, count int) {
 	t.Helper()
 
-	cmd := m.Init()
+	started, ok := m.Init()().(tea.BatchMsg)
+	if !ok {
+		t.Fatal("Init does not start several commands")
+	}
+
+	cmd := started[0] // the monitoring; the other is the header's clock.
+
 	for range count {
 		m, cmd = commandUpdate(t, m, cmd()) // Start the round.
 		m, cmd = commandUpdate(t, m, cmd()) // Apply its probe result.

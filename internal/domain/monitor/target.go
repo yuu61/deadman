@@ -6,6 +6,7 @@ package monitor
 
 import (
 	"slices"
+	"time"
 
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
@@ -57,16 +58,24 @@ type Target struct {
 	id   string
 	name string
 	addr string
+
+	sentAt time.Time // when the probe whose result comes next was sent (see Start).
+}
+
+// sample is one retained probe result.
+type sample struct {
+	result probe.Result
+	sentAt time.Time // when its probe was sent.
 }
 
 // tally is all a target has gathered from its probe results, which Refresh clears and
 // Carry continues as a whole.
 type tally struct {
-	stats    Stats          // running statistics.
-	history  []probe.Result // ring of raw probe results; len == historyCap once seeded.
-	histNext int            // ring index where the next result will be written.
-	histLen  int            // number of valid results retained, capped at historyCap.
-	prevRTT  float64        // the last successful RTT, for jitter.
+	stats    Stats    // running statistics.
+	history  []sample // ring of raw probe results; len == historyCap once seeded.
+	histNext int      // ring index where the next result will be written.
+	histLen  int      // number of valid results retained, capped at historyCap.
+	prevRTT  float64  // the last successful RTT, for jitter.
 }
 
 // clone returns a copy that shares no storage with t.
@@ -89,8 +98,8 @@ type Snapshot struct {
 	Name string
 	Addr string // the displayed address; monitoring uses the compiled destination.
 
-	results []probe.Result // detached ring; grows until historyCap.
-	next    int            // ring index where Advance writes the next result.
+	results []sample // detached ring; grows until historyCap.
+	next    int      // ring index where Advance writes the next result.
 }
 
 // Reading is what one probe result left a target at: its identity, its statistics after
@@ -104,6 +113,7 @@ type Reading struct {
 	Name   string
 	Addr   string
 	Result probe.Result
+	SentAt time.Time // when the result's probe was sent.
 }
 
 // NewTarget builds the monitored entity of one row. id identifies the row across reloads
@@ -135,12 +145,12 @@ func (t Snapshot) Len() int { return len(t.results) }
 // bar re-buckets live when the RTT scale changes. Callers must keep 0 <= i < Len();
 // the TUI bounds i with Len at render time.
 func (t Snapshot) At(i int) probe.Result {
-	index := t.next - 1 - i
-	if index < 0 {
-		index += len(t.results)
-	}
+	return t.results[ringIndex(t.next, i, len(t.results))].result
+}
 
-	return t.results[index]
+// SentAt returns when the probe of the i-th most recent result was sent.
+func (t Snapshot) SentAt(i int) time.Time {
+	return t.results[ringIndex(t.next, i, len(t.results))].sentAt
 }
 
 // Advance returns the snapshot followed by r, the reading of the target's next result:
@@ -149,10 +159,12 @@ func (t Snapshot) At(i int) probe.Result {
 // is to be used afterwards.
 func (t Snapshot) Advance(r Reading) Snapshot {
 	t.Stats = r.Stats
+
+	newest := sample{result: r.Result, sentAt: r.SentAt}
 	if len(t.results) < historyCap {
-		t.results = append(t.results, r.Result)
+		t.results = append(t.results, newest)
 	} else {
-		t.results[t.next] = r.Result
+		t.results[t.next] = newest
 	}
 
 	t.next = (t.next + 1) % historyCap
@@ -160,8 +172,11 @@ func (t Snapshot) Advance(r Reading) Snapshot {
 	return t
 }
 
-// Consume folds a probe result into the running statistics and returns the reading it
-// leaves.
+// Start notes that the target's next probe is sent at the time at, which its result keeps.
+func (t *Target) Start(at time.Time) { t.sentAt = at }
+
+// Consume folds the result of the probe started last into the running statistics and
+// returns the reading it leaves.
 func (t *Target) Consume(res probe.Result) Reading {
 	switch {
 	case res.IsSuccess():
@@ -187,17 +202,19 @@ func (t *Target) Consume(res probe.Result) Reading {
 	}
 
 	if t.history == nil {
-		t.history = make([]probe.Result, historyCap)
+		t.history = make([]sample, historyCap)
 	}
 
-	t.history[t.histNext] = res
+	t.history[t.histNext] = sample{result: res, sentAt: t.sentAt}
 	t.histNext = (t.histNext + 1) % historyCap
 
 	if t.histLen < historyCap {
 		t.histLen++
 	}
 
-	return Reading{ID: t.id, Name: t.name, Addr: t.addr, Stats: t.stats, Result: res}
+	return Reading{
+		ID: t.id, Name: t.name, Addr: t.addr, Stats: t.stats, Result: res, SentAt: t.sentAt,
+	}
 }
 
 // Refresh resets all statistics and history (the 'r' key).
@@ -229,4 +246,16 @@ func (t *Target) foldSuccessRTT(rtt float64) {
 
 	t.stats.Jit += (d - t.stats.Jit) / jitterGain
 	t.prevRTT = rtt
+}
+
+// ringIndex is where the i-th most recent of size entries is in a ring whose next entry goes
+// to next. It takes what it needs rather than the snapshot, whose copy on each of the bar's
+// cells would show in the time a frame takes.
+func ringIndex(next, i, size int) int {
+	index := next - 1 - i
+	if index < 0 {
+		index += size
+	}
+
+	return index
 }

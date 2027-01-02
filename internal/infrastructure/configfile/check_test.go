@@ -70,6 +70,7 @@ func TestCheckDirectiveSyntax(t *testing.T) {
 		"glyph", "precision", "columns", "columns MIN", "columns =on", "columns MIN=maybe",
 		"separator_blank", "separator_blank maybe", "separator_blank on off",
 		"compact_header", "compact_header maybe", "compact_header on off",
+		"timeline", "timeline maybe", "timeline on off",
 	} {
 		t.Run(input, func(t *testing.T) {
 			got, err := Check(strings.NewReader(input), acceptSetting)

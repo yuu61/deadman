@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -1252,7 +1253,7 @@ func TestSpinnerHandlesCounterOverflow(t *testing.T) {
 }
 
 // A pseudo-version from go build is long; a narrow terminal clips the host facts, not the
-// version, and the async spinner stays.
+// version, and the async spinner stays, as does the time after it.
 func TestTitleKeepsWholeVersion(t *testing.T) {
 	const (
 		version = "v0.10.1-0.20261214040203-1cbdd0482914+dirty"
@@ -1278,7 +1279,11 @@ func TestTitleKeepsWholeVersion(t *testing.T) {
 				t.Errorf("title width = %d, want at most %d", w, width)
 			}
 
-			host, _, _ := strings.Cut(line, "[ver ")
+			host, _, clock := strings.Cut(line, m.now.Format(time.TimeOnly))
+			if !clock {
+				t.Fatalf("title %q lost the time", line)
+			}
+
 			host = strings.TrimRight(host, " ")
 
 			if spun := strings.ContainsAny(host[len(host)-1:], spinnerChars); spun != async {

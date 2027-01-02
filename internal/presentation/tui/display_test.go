@@ -21,6 +21,7 @@ func TestDisplaySettings(t *testing.T) {
 		precision string
 		bar       resultbar.Bar
 		compact   bool
+		timeline  bool
 		hidden    string
 	}
 
@@ -70,6 +71,8 @@ func TestDisplaySettings(t *testing.T) {
 		{config.Glyph("digits"), nil},
 		{config.CompactHeader(true), with(func(p *prefs) { p.compact = true })},
 		{config.CompactHeader(false), &defaults},
+		{config.Timeline(true), with(func(p *prefs) { p.timeline = true })},
+		{config.Timeline(false), &defaults},
 		{config.Column{Key: "HOSTNAME"}, with(func(p *prefs) { p.hidden = "HOSTNAME" })},
 		{config.Column{Key: "MIN"}, with(func(p *prefs) { p.hidden = "MIN" })},
 		{config.Column{Key: "MIN", Visible: true}, &defaults},
@@ -92,6 +95,7 @@ func TestDisplaySettings(t *testing.T) {
 		got := prefs{
 			scale: resolved.scale, cols: resolved.cols, bar: resolved.bar,
 			precision: resolved.precMode().Label, compact: resolved.compact,
+			timeline: resolved.timeline,
 		}
 
 		for key, visible := range resolved.visible {

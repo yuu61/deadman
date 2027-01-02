@@ -25,10 +25,12 @@ func TestEffective(t *testing.T) {
 		{
 			"one of every kind",
 			[]Setting{
-				Scale(1), Split(1), Precision("ms"), Glyph("auto"), CompactHeader(true), SeparatorBlank(true),
+				Scale(1), Split(1), Precision("ms"), Glyph("auto"), CompactHeader(true),
+				Timeline(true), SeparatorBlank(true),
 			},
 			[]Setting{
-				Scale(1), Split(1), Precision("ms"), Glyph("auto"), CompactHeader(true), SeparatorBlank(true),
+				Scale(1), Split(1), Precision("ms"), Glyph("auto"), CompactHeader(true),
+				Timeline(true), SeparatorBlank(true),
 			},
 		},
 	} {

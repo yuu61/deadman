@@ -189,7 +189,7 @@ func (s *Session) Update(event Event, now time.Time) Transition {
 	case roundStart:
 		return s.beginRound(e, now)
 	case probeStart:
-		return s.announce(e)
+		return s.announce(e, now)
 	case probeResult:
 		return s.recordResult(e, now)
 	default:
@@ -212,11 +212,13 @@ func (s *Session) beginRound(e roundStart, now time.Time) Transition {
 }
 
 // announce moves a sequential round on to its next row, whose probe then runs.
-func (s *Session) announce(e probeStart) Transition {
+func (s *Session) announce(e probeStart, now time.Time) Transition {
 	var out Transition
 	if !s.current(e.generation) || !s.validIndex(e.index) {
 		return out
 	}
+
+	s.gen.rows[e.index].target.Start(now)
 
 	index := s.gen.rows[e.index].position
 	out.Probing = &index
@@ -362,7 +364,9 @@ func (s *Session) startRound(now time.Time) []Task {
 	}
 
 	tasks := make([]Task, 0, len(s.gen.rows))
-	for i := range s.gen.rows {
+	for i, row := range s.gen.rows {
+		// One time for the whole round, so the rows' results are of the same moment.
+		row.target.Start(now)
 		s.markInflight(i)
 		tasks = append(tasks, s.probe(i))
 	}

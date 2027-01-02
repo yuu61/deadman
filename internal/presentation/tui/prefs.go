@@ -16,7 +16,8 @@ type viewPrefs struct {
 	precIdx int           // index into precisionModes for the stat columns; cycled with 'p'.
 	bar     resultbar.Bar // RESULT-bar glyph set; cycled with 'b'.
 
-	compact bool // the header in one line; toggled with 'c'.
+	compact  bool // the header in one line; toggled with 'c'.
+	timeline bool // time marks between the results; toggled with 't'.
 
 	cols int // requested newspaper-column count ('['/']'); effectiveCols clamps it to the terminal width.
 }
@@ -74,6 +75,18 @@ func (p viewPrefs) toggleMinMax() viewPrefs {
 	show := !p.visible[colMin] || !p.visible[colMax]
 	p.visible[colMin] = show
 	p.visible[colMax] = show
+
+	return p
+}
+
+// flipSwitch turns on or off what the key switches: the compact header ('c') or the time
+// marks ('t').
+func (p viewPrefs) flipSwitch(key string) viewPrefs {
+	if key == "c" {
+		p.compact = !p.compact
+	} else {
+		p.timeline = !p.timeline
+	}
 
 	return p
 }

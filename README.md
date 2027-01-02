@@ -100,6 +100,7 @@ sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"       # または非特�
 | `l` | RESULT バーの対数表示を切り替える |
 | `b` | RESULT バーの文字を切り替える（block → ascii → digit） |
 | `c` | ヘッダーを 1 行に畳む / 元に戻す |
+| `t` | RESULT バーに[時刻の目盛り](docs/display.md#時刻の目盛り)（10 秒ごとの `:` と 1 分ごとの `\|`）を挟む / 外す |
 | `p` | 統計の表示精度を切り替える（`ms` → `ms.1` → `ms.2` → `ms.3`） |
 | `m` / `v` / `h` / `a` | MIN と MAX / VIA / HOSTNAME / ADDRESS 列の表示を切り替える |
 | `[` / `]` | 段組みの列数を減らす / 増やす |
