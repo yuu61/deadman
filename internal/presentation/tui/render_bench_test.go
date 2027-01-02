@@ -26,10 +26,8 @@ func BenchmarkResultBar(b *testing.B) {
 					failureEvery > 0,
 				)
 				b.Run(name, func(b *testing.B) {
-					m := withColor(b, Model{
-						resW:  resultHistoryCap,
-						scale: 10, logIdx: logIdx,
-					}, profile, darkBackground)
+					m := withColor(b, Model{scale: 10, logIdx: logIdx}, profile, darkBackground)
+					m.resW = resultHistoryCap
 					snapshot := benchmarkHistory(failureEvery)
 
 					b.ReportAllocs()
@@ -64,7 +62,7 @@ func BenchmarkView(b *testing.B) {
 				m.labels = append(m.labels, "icmp")
 			}
 
-			m = m.recalcWidths()
+			m = m.measureColumns().arrange()
 
 			b.ReportAllocs()
 
@@ -87,7 +85,7 @@ func BenchmarkWarningsView(b *testing.B) {
 			monitoring.SNMPDeprecated{Targets: []string{"core-sw1", "core-sw2", "edge-rtr1"}},
 			monitoring.BuildFailures{Count: 2},
 		}),
-	}, colorprofile.TrueColor, darkBackground).composeWarnings()
+	}, colorprofile.TrueColor, darkBackground).composeWarnings().measureColumns().arrange()
 
 	b.ReportAllocs()
 
@@ -115,7 +113,7 @@ func BenchmarkPaneView(b *testing.B) {
 					m.lines = append(m.lines, monitoring.Blank{})
 				}
 
-				m = m.refreshSections().recalcWidths()
+				m = m.refreshSections().measureColumns().arrange()
 
 				b.ReportAllocs()
 

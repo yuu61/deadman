@@ -90,7 +90,7 @@ func New(session *monitoring.Session, loaded monitoring.Loaded, opts Options) Mo
 		configWarns: diagnosticLines(loaded.Warnings),
 	}
 
-	return m.composeWarnings().refreshRows()
+	return m.composeWarnings().refreshRows().arrange()
 }
 
 // formatHostInfo renders facts supplied by the composition root.
@@ -115,14 +115,24 @@ func (m Model) Init() tea.Cmd {
 	return m.inbox.command(m.session.Start())
 }
 
-// Update is the Elm-style state transition. It dispatches each message kind to a
-// dedicated handler; the handlers do the real work so this stays a thin router.
+// Update is the Elm-style state transition. Whatever a message changed, the layout follows
+// it here, so no handler has to know what the layout is made of.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.handle(msg)
+
+	return next.arrange(), cmd
+}
+
+// Close stops monitoring and any pending reload, including after a program error or
+// kill.
+func (m Model) Close() { m.session.Close() }
+
+// handle dispatches each message kind to a dedicated handler; the handlers do the real work
+// so this stays a thin router.
+func (m Model) handle(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m = m.recalcWidths()
-		m = m.clampScroll()
 
 		return m, nil
 	case tea.KeyPressMsg:
@@ -140,16 +150,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// Close stops monitoring and any pending reload, including after a program error or
-// kill.
-func (m Model) Close() { m.session.Close() }
-
 // handleColorProfile restyles the screen for the color profile Bubble Tea detected and,
 // when there is color to draw, asks the terminal for its background. The reply comes
 // back as a BackgroundColorMsg through Bubble Tea's own input reader, so it is never read
 // as a keystroke. Until it comes, and on a terminal that never answers, the background
 // counts as dark.
-func (m Model) handleColorProfile(p colorprofile.Profile) (tea.Model, tea.Cmd) {
+func (m Model) handleColorProfile(p colorprofile.Profile) (Model, tea.Cmd) {
 	m.look = newLook(p, m.bg)
 	if !m.colored {
 		return m, nil
@@ -174,12 +180,8 @@ func (m Model) handleBackground(msg tea.BackgroundColorMsg) Model {
 // operator's request, and a header too short for every warning cuts the tail. Then come
 // the config's startup/build warnings and the log's dropped lines. New, a finished reload
 // and a dropped log line all go through it, so a reload that regenerates the config
-// warnings cannot silently drop the log's, which counts over the whole run. The rows left
-// for the targets follow the lines the warnings take, which their wording changes as much
-// as their number, so the layout is recomputed whenever those do.
+// warnings cannot silently drop the log's, which counts over the whole run.
 func (m Model) composeWarnings() Model {
-	before := m.fixedHeaderLines()
-
 	w := slices.Concat(m.reloadWarns, m.configWarns)
 	if m.logDropped > 0 {
 		w = append(w, logDroppedLine(m.logDropped))
@@ -195,14 +197,10 @@ func (m Model) composeWarnings() Model {
 
 	m.warnings = w
 
-	if m.fixedHeaderLines() != before {
-		m = m.recalcWidths().clampScroll()
-	}
-
 	return m
 }
 
-// refreshRows takes the session's detached table, and labels its lines.
+// refreshRows takes the session's detached table, labels its lines and measures them.
 func (m Model) refreshRows() Model {
 	m.lines = m.session.Table()
 
@@ -211,14 +209,14 @@ func (m Model) refreshRows() Model {
 		m.labels[i] = rowLabel(line)
 	}
 
-	m = m.refreshSections()
+	m = m.refreshSections().measureColumns()
 
 	return m
 }
 
 // handleMonitoring feeds the finished tasks' events to the session one by one, and runs the
 // tasks it answers with.
-func (m Model) handleMonitoring(events []monitoring.Event) (tea.Model, tea.Cmd) {
+func (m Model) handleMonitoring(events []monitoring.Event) (Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
 	for _, event := range events {
@@ -289,7 +287,7 @@ func (m Model) showRecorded(r monitoring.Recorded) Model {
 		m.inflight[r.Index] = false
 	}
 
-	m = m.growStatWidths(r.Reading.Stats)
+	m.widenStatColumns(r.Reading.Stats)
 
 	if r.LogDropped > 0 {
 		m = m.showLogDropped(r.LogDropped)
@@ -333,8 +331,7 @@ func (m Model) showLogHealth(err error) Model {
 // their live values (the operator may have changed them with keys), except that columns
 // directives edited since the last applied read set the column visibility: they are
 // compared as written, not with what the keys made of them. When the config could not be
-// read, the rows and the warnings about them stay, and the failure joins them. An applied
-// one may change the rows, so the layout is recomputed whatever the warnings take.
+// read, the rows and the warnings about them stay, and the failure joins them.
 func (m Model) showReload(outcome monitoring.ReloadOutcome) Model {
 	switch r := outcome.(type) {
 	case monitoring.ReloadApplied:
@@ -351,15 +348,10 @@ func (m Model) showReload(outcome monitoring.ReloadOutcome) Model {
 		// Unreachable: monitoring.ReloadOutcome is a closed set, each kind cased above.
 	}
 
-	m = m.composeWarnings().recalcWidths().clampScroll()
+	m = m.composeWarnings()
 
 	return m
 }
 
 // rows returns the frontend-owned snapshots, refreshed by monitoring events.
 func (m Model) rows() []monitoring.Line { return m.lines }
-
-// refreshActiveRows updates snapshots after resetting statistics, preserving static rows.
-func (m Model) refreshActiveRows() Model {
-	return m.refreshRows().recalcWidths().clampScroll()
-}

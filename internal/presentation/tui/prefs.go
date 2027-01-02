@@ -51,8 +51,7 @@ func (p viewPrefs) logFactor() logFactor {
 }
 
 // adjustRTTScale handles the RTT-bar scale and log-factor keys: up/down step the
-// scale ladder and 'l' cycles the log factor (0 linear -> e -> e²). None of these
-// changes a column width, so the caller needs no width recalc.
+// scale ladder and 'l' cycles the log factor (0 linear -> e -> e²).
 func (p viewPrefs) adjustRTTScale(key string) viewPrefs {
 	switch key {
 	case "up":
@@ -70,8 +69,7 @@ func (p viewPrefs) adjustRTTScale(key string) viewPrefs {
 
 // toggleStructuralCol flips the visibility of the structural string column bound to
 // the key: 'h' -> HOSTNAME, 'a' -> ADDRESS, 'v' -> VIA. RESULT has no key and is
-// never hidden. The caller recomputes the layout afterwards, since each column's
-// width feeds the result-bar column and the multi-column fit.
+// never hidden.
 func (p viewPrefs) toggleStructuralCol(key string) viewPrefs {
 	switch key {
 	case "h":

@@ -351,11 +351,22 @@ func asModel(t *testing.T, next tea.Model) Model {
 func checkArranged(t *testing.T, m Model, msg tea.Msg) {
 	t.Helper()
 
-	if m.width <= 0 {
-		return
+	measured := m.measureColumns().colW
+
+	for _, c := range structuralCols {
+		if m.colW[c.Key] != measured[c.Key] {
+			t.Errorf("after %T %s is %d wide, want %d", msg, c.Key, m.colW[c.Key], measured[c.Key])
+		}
 	}
 
-	if want := m.refreshSections().recalcWidths().clampScroll(); !reflect.DeepEqual(m.layout, want.layout) {
+	// One may stay wider than its cells are now (see widenStatColumns).
+	for _, c := range statColumns {
+		if m.colW[c.Key] < measured[c.Key] {
+			t.Errorf("after %T %s is %d wide, want %d", msg, c.Key, m.colW[c.Key], measured[c.Key])
+		}
+	}
+
+	if want := m.refreshSections().arrange(); !reflect.DeepEqual(m.layout, want.layout) {
 		t.Errorf("after %T the layout is stale:\n got %+v\nwant %+v", msg, m.layout, want.layout)
 	}
 }

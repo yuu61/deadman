@@ -453,12 +453,12 @@ func TestHidingHostAddrFitsMoreColumns(t *testing.T) {
 	hidden := sizedModel(t, 30, testOptions{Scale: 10, Cols: 1, Columns: hide}, 400, 40)
 
 	// The per-column budget shrinks by exactly the two gated segments (each column's
-	// width plus its trailing space); the computed hostW/addrW are identical (same
+	// width plus its trailing space); the computed widths are identical (same
 	// data), only their inclusion differs.
-	wantDrop := (all.hostW + 1) + (all.addrW + 1)
+	wantDrop := (all.colW[colHost] + 1) + (all.colW[colAddr] + 1)
 	if got := all.minColumnWidth() - hidden.minColumnWidth(); got != wantDrop {
-		t.Fatalf("minColumnWidth drop = %d, want %d (hostW=%d addrW=%d)",
-			got, wantDrop, all.hostW, all.addrW)
+		t.Fatalf("minColumnWidth drop = %d, want %d (widths %v)",
+			got, wantDrop, all.colW)
 	}
 
 	// At a width that fits exactly two hidden columns, the all-visible layout (wider
