@@ -8,6 +8,8 @@ import (
 // A failure lasts until the row that failed writes again, however long it lasted.
 func TestLogHealthClearsWhenFailedRowsWriteAgain(t *testing.T) {
 	h := newLogHealth()
+	h.setRows([]string{"a", "b"})
+
 	full := errors.New("disk full")
 
 	for range 3 {
@@ -31,6 +33,8 @@ func TestLogHealthClearsWhenFailedRowsWriteAgain(t *testing.T) {
 // One row's failing file keeps the failure steady while the other rows write fine.
 func TestLogHealthHoldsOneRowsFailure(t *testing.T) {
 	h := newLogHealth()
+	h.setRows([]string{"a", "b", "c"})
+
 	denied := errors.New("permission denied")
 
 	for range 5 {
@@ -44,20 +48,50 @@ func TestLogHealthHoldsOneRowsFailure(t *testing.T) {
 	}
 }
 
-// A row that failed and then stopped being written (a reload removed it) is forgotten
-// once the other rows have gone around without it.
-func TestLogHealthForgetsRowsNoLongerWritten(t *testing.T) {
+// A reload cuts a pass short, so a row can go unwritten for longer than a pass while it is
+// still monitored. Its failure lasts until it writes again.
+func TestLogHealthHoldsAFailureAcrossReloads(t *testing.T) {
 	h := newLogHealth()
+	denied := errors.New("permission denied")
+
+	for range 3 {
+		h.setRows([]string{"a", "b", "failing"})
+		h.record("a", nil)
+		h.record("b", nil)
+		h.record("failing", denied)
+
+		for range 3 {
+			h.setRows([]string{"a", "b", "failing"})
+			h.record("a", nil)
+			h.record("b", nil)
+
+			if !errors.Is(h.current(), denied) {
+				t.Fatalf("current = %v before the row wrote again, want %v", h.current(), denied)
+			}
+		}
+	}
+}
+
+// A row a reload removed can never recover, so its failure goes with it, and a line of it
+// that was still queued does not bring the failure back. A row that stays keeps its own.
+func TestLogHealthForgetsRemovedRows(t *testing.T) {
+	h := newLogHealth()
+	h.setRows([]string{"gone", "kept"})
+
 	full := errors.New("disk full")
 
 	h.record("gone", full)
 	h.record("kept", full)
+	h.setRows([]string{"kept"})
 
-	for range forgetAfterPasses + 1 {
-		h.record("kept", nil)
+	if !errors.Is(h.current(), full) {
+		t.Fatalf("current = %v while the row that stays fails, want %v", h.current(), full)
 	}
 
+	h.record("kept", nil)
+	h.record("gone", full)
+
 	if h.current() != nil {
-		t.Fatalf("current = %v after the failed row stopped, want nil", h.current())
+		t.Fatalf("current = %v after the removed row's last line, want nil", h.current())
 	}
 }

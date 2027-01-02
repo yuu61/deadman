@@ -50,10 +50,15 @@ type HostCapabilities interface {
 // may drop the line when its store cannot keep up; it then reports false, and the session
 // tells the frontend how many lines the log lacks.
 //
-// Err reports the storage failure the log is in now, and nil once it writes again, so a
-// frontend can tell a failing log from one that recovered. It must be safe concurrently
-// with the writes and must not perform filesystem I/O.
+// SetRows names the rows that are monitored from now on, by their IDs. The session calls it
+// before it logs anything and again when a reload replaces the rows, so the log knows a row
+// that will write again from one that is gone. Like Log it must not block.
+//
+// Err reports the storage failure the log is in now, and nil once the monitored rows all
+// write again, so a frontend can tell a failing log from one that recovered. It must be safe
+// concurrently with the writes and must not perform filesystem I/O.
 type ResultLog interface {
+	SetRows(ids []string)
 	Log(reading monitor.Reading, now time.Time) bool
 	Err() error
 }

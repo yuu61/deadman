@@ -230,6 +230,7 @@ func TestLogWriterCloseReportsRecoveredWriteError(t *testing.T) {
 	}
 
 	w := NewLogWriter(dir)
+	w.SetRows([]string{target.ID()})
 	w.Log(observe(target, probe.SuccessResult(1)), testTime)
 
 	// Nothing else is queued, so the failure stays current until the next line.

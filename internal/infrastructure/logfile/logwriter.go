@@ -71,6 +71,15 @@ func NewLogWriter(dir string) *LogWriter {
 	return w
 }
 
+// SetRows names the rows monitored from now on. Err reports the failures of those alone; a
+// line of any other row is still written, and its failure still reported by Close.
+func (w *LogWriter) SetRows(ids []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.health.setRows(ids)
+}
+
 // Log enqueues the line of the reading a probe result left its row at, without blocking:
 // the writer goroutine names the file from the row's ID, and fills the line from its
 // statistics. If the buffer is full (the writer is stalled on a slow filesystem), the
@@ -115,8 +124,9 @@ func (w *LogWriter) Close() error {
 }
 
 // Err reports the storage failure the writer is in now, without waiting for a filesystem
-// operation: the most recent failure while a row's latest write failed, nil once the rows
-// that failed have written again. Close still reports the first failure of the run.
+// operation: the most recent failure while a monitored row's latest write failed, nil once
+// the rows that failed have written again or are gone. Close still reports the first failure
+// of the run.
 func (w *LogWriter) Err() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
