@@ -5,6 +5,7 @@ package prober
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"syscall"
@@ -118,7 +119,7 @@ func (afpacketTransport) resolveGateway(
 	nexthop net.IP,
 ) (net.HardwareAddr, error) {
 	mac, err := resolveNeighbor(ctx,
-		func(ctx context.Context) (net.HardwareAddr, neighState, error) {
+		func(ctx context.Context) (net.HardwareAddr, nudState, error) {
 			return neighLookup(ctx, iface.Index, nexthop)
 		},
 		func(ctx context.Context) error { return kickNeighbor(ctx, iface, nexthop) },
@@ -130,14 +131,23 @@ func (afpacketTransport) resolveGateway(
 	return mac, nil
 }
 
+// errGatewayUnasked is a gateway the kernel was not seen asking by ARP or NDP, so nothing was
+// observed of it.
+var errGatewayUnasked = errors.New("nexthop: the kernel did not ask for the gateway's address")
+
 // resolveNeighbor waits for revalidation within both the parent's lifetime and
-// the neighbor budget. Lookup errors observed no gateway and must not count as loss. A
-// lookup the budget cuts off once the gateway was asked is the gateway's silence, not such
-// an error; one cut off before that is, since nothing was asked yet. Nor was anything
-// asked when the kick failed: without an entry to fall back on, its error is the outcome.
+// the neighbor budget. The gateway was silent only if the kernel was seen asking it in that
+// time. A kick that succeeds does not say so: the datagram can leave without the kernel
+// having to ask (a route of the gateway's own address through another router, a link that
+// resolves nothing), and one to an IPv4 gateway is dropped without an error when the
+// neighbor table is full. Nor does the state left at the end: FAILED can be from an earlier
+// round, and the kernel can drop an entry it was asking about.
+//
+// Lookup errors observed no gateway and must not count as loss. A lookup the budget cuts off
+// after the kick is not such an error.
 func resolveNeighbor(
 	parent context.Context,
-	lookup func(context.Context) (net.HardwareAddr, neighState, error),
+	lookup func(context.Context) (net.HardwareAddr, nudState, error),
 	kick func(context.Context) error,
 ) (net.HardwareAddr, error) {
 	ctx, cancel := context.WithTimeout(parent, neighborResolveTimeout)
@@ -148,58 +158,65 @@ func resolveNeighbor(
 	}
 
 	mac, state, err := lookup(ctx)
-	if err != nil || state == neighReachable {
+	if err != nil || state.confirmed() {
 		return mac, err
 	}
 
-	kickErr := kick(ctx)
+	unasked := errors.Join(errGatewayUnasked, kick(ctx))
+
+	mac, err = pollNeighbor(ctx, lookup, mac, state, unasked)
+
+	if parent.Err() != nil { // the entire probe was canceled.
+		return nil, parent.Err()
+	}
+
+	return mac, err
+}
+
+// pollNeighbor reads the gateway's entry until it is confirmed. If ctx ends first, the latest
+// usable MAC serves while the kernel's NUD revalidation continues. Without one the gateway
+// was silent if the kernel was seen asking it, whoever made it ask, and the outcome is unasked
+// otherwise. mac and state are the reading from before the kick; the next one is right after
+// it, before the question can be over.
+func pollNeighbor(
+	ctx context.Context,
+	lookup func(context.Context) (net.HardwareAddr, nudState, error),
+	mac net.HardwareAddr,
+	state nudState,
+	unasked error,
+) (net.HardwareAddr, error) {
+	unresolved := unasked
 
 	ticker := time.NewTicker(neighborPollInterval)
 	defer ticker.Stop()
 
 	for {
+		if state.asking() {
+			unresolved = errGatewayUnresolved
+		}
+
+		nextMAC, nextState, err := lookup(ctx)
+		awaitExpiry(ctx, err)
+
+		if ctx.Err() != nil {
+			if mac != nil {
+				return mac, nil
+			}
+
+			return nil, unresolved
+		}
+
+		if err != nil || nextState.confirmed() {
+			return nextMAC, err
+		}
+
+		mac, state = nextMAC, nextState
+
 		select {
-		case <-ctx.Done():
-			return neighborFallback(parent, mac, state, kickErr)
+		case <-ctx.Done(): // the next lookup is cut off.
 		case <-ticker.C:
-			nextMAC, nextState, lookupErr := lookup(ctx)
-			awaitExpiry(ctx, lookupErr)
-
-			if ctx.Err() != nil {
-				continue
-			}
-
-			if lookupErr != nil || nextState == neighReachable {
-				return nextMAC, lookupErr
-			}
-
-			mac, state = nextMAC, nextState
 		}
 	}
-}
-
-// Keep the latest usable MAC while the kernel's NUD revalidation continues,
-// unless the parent canceled the entire probe. Without one the gateway did not answer,
-// provided that it was asked (kickErr is nil).
-func neighborFallback(
-	ctx context.Context,
-	mac net.HardwareAddr,
-	state neighState,
-	kickErr error,
-) (net.HardwareAddr, error) {
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-
-	if state != neighMissing {
-		return mac, nil
-	}
-
-	if kickErr != nil {
-		return nil, kickErr
-	}
-
-	return nil, errGatewayUnresolved
 }
 
 // kickNeighbor nudges the kernel to resolve gw by writing a datagram toward it, so
@@ -269,45 +286,46 @@ func kickNeighbor(ctx context.Context, iface *net.Interface, gw net.IP) error {
 	return nil
 }
 
-// neighState classifies the gateway's neighbor cache entry.
-type neighState int
+// nudState is the NUD state the kernel keeps for a neighbor, as it reports it; zero
+// (NUD_NONE) also stands for an absent entry.
+type nudState uint16
 
-const (
-	neighMissing   neighState = iota // no usable entry.
-	neighStale                       // usable but unconfirmed (STALE/DELAY/PROBE); MAC may be outdated.
-	neighReachable                   // REACHABLE or PERMANENT.
-)
+// confirmed reports whether the entry's MAC is known to be right.
+func (s nudState) confirmed() bool { return s&(unix.NUD_REACHABLE|unix.NUD_PERMANENT) != 0 }
 
-// The NUD states whose entry has a link-layer address: the confirmed ones, and every
-// usable one, which adds those awaiting confirmation.
-const (
-	nudReachable uint16 = unix.NUD_REACHABLE | unix.NUD_PERMANENT
-	nudUsable    uint16 = nudReachable | unix.NUD_STALE | unix.NUD_DELAY | unix.NUD_PROBE
-)
+// usable reports whether the entry has a MAC, which may be outdated unless it is confirmed.
+func (s nudState) usable() bool {
+	return s.confirmed() || s&(unix.NUD_STALE|unix.NUD_DELAY|unix.NUD_PROBE) != 0
+}
 
-// neighEntry reads one message of the dump as the gateway's entry. It counts only when
-// it is of family, on ifindex, matches ip, carries a link-layer address, and is in a
-// state that has resolved one (REACHABLE/STALE/DELAY/PROBE/PERMANENT — not
-// INCOMPLETE/FAILED); any other message is neighMissing.
+// asking reports whether the kernel is asking the neighbor, for its first MAC or again, and
+// has no answer yet.
+func (s nudState) asking() bool { return s&(unix.NUD_INCOMPLETE|unix.NUD_PROBE) != 0 }
+
+// neighEntry reads one message as the gateway's entry: its state, with the MAC when the state
+// has a usable one. A message that is not of family, on ifindex and about ip is no entry.
 func neighEntry(
 	m *syscall.NetlinkMessage,
 	family, ifindex int,
 	ip net.IP,
-) (net.HardwareAddr, neighState) {
+) (net.HardwareAddr, nudState) {
 	nd, ok := neighbor(m)
-	if !ok || int(nd.Family) != family || int(nd.Ifindex) != ifindex ||
-		nd.State&nudUsable == 0 {
-		return nil, neighMissing
+	if !ok || int(nd.Family) != family || int(nd.Ifindex) != ifindex {
+		return nil, unix.NUD_NONE
 	}
 
-	mac, ok := neighMAC(m.Data[unix.SizeofNdMsg:], ip)
+	dst, mac := neighAddrs(m.Data[unix.SizeofNdMsg:])
+	state := nudState(nd.State)
+
 	switch {
-	case !ok:
-		return nil, neighMissing
-	case nd.State&nudReachable != 0:
-		return mac, neighReachable
+	case !dst.Equal(ip):
+		return nil, unix.NUD_NONE
+	case !state.usable():
+		return nil, state
+	case len(mac) == 0: // a permanent entry on a link without addresses, such as a tun.
+		return nil, unix.NUD_NONE
 	default:
-		return mac, neighStale
+		return mac, state
 	}
 }
 
@@ -325,11 +343,11 @@ func neighbor(m *syscall.NetlinkMessage) (unix.NdMsg, bool) {
 	return nd, err == nil
 }
 
-// neighMAC walks the rtattrs of one neighbor message and returns its link-layer
-// address when NDA_DST matches ip. [syscall.ParseNetlinkRouteAttr] does not handle
+// neighAddrs walks the rtattrs of one neighbor message and returns the address it is about
+// and its link-layer address. [syscall.ParseNetlinkRouteAttr] does not handle
 // neighbor messages, so the attributes are walked by hand: each is a uint16 length,
 // a uint16 type, the payload, then padding to a 4-byte boundary.
-func neighMAC(attrs []byte, ip net.IP) (net.HardwareAddr, bool) {
+func neighAddrs(attrs []byte) (net.IP, net.HardwareAddr) {
 	const rtaHdrLen = 4
 
 	var (
@@ -362,11 +380,7 @@ func neighMAC(attrs []byte, ip net.IP) (net.HardwareAddr, bool) {
 		attrs = attrs[adv:]
 	}
 
-	if dst.Equal(ip) && len(mac) > 0 {
-		return mac, true
-	}
-
-	return nil, false
+	return dst, mac
 }
 
 // rtaAlign rounds n up to the netlink rtattr alignment boundary (4 bytes).
