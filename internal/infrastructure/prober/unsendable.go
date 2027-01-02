@@ -21,7 +21,7 @@ func unsendableOn(os probe.OS, plan probe.Plan) error {
 		if !linuxBuild(os) {
 			return fmt.Errorf("probe=%s is only supported on Linux", plan.Method())
 		}
-	case probe.TCP, probe.QUIC, probe.SSH, probe.RouterOS, probe.SNMP:
+	case probe.TCP, probe.TLS, probe.QUIC, probe.SSH, probe.RouterOS, probe.SNMP:
 		// Sent the same way on every OS.
 	default:
 	}

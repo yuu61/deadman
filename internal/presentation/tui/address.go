@@ -33,6 +33,8 @@ func resolveFamilyFor(params probe.Params) probe.Family {
 		return p.Family
 	case probe.QUIC:
 		return p.Family
+	case probe.TLS:
+		return p.Family
 	case probe.TCP:
 		return p.Family
 	case probe.SSH:

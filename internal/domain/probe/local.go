@@ -8,8 +8,8 @@ import (
 )
 
 // The parameters of the methods that send the probe from this host: Direct and Nexthop
-// (ICMP echo), TCP (a connection) and QUIC (a handshake). Each type sits with how Compile
-// fills it in and which of its fields make up the Identity.
+// (ICMP echo) and TCP (a connection) here, TLS and QUIC (a handshake) in handshake.go. Each
+// type sits with how Compile fills it in and which of its fields make up the Identity.
 
 // LocalParams is the closed set of the parameters of the methods whose probe this host
 // sends itself, as opposed to RelayParams. A switch over Params may take either set in
@@ -20,14 +20,6 @@ type LocalParams interface {
 	Params
 	local()
 }
-
-// defaultQUICALPN is the protocol offered by a QUIC probe without an explicit ALPN.
-const defaultQUICALPN = "h3"
-
-// defaultQUICPort is the port a QUIC probe dials without an explicit one.
-const defaultQUICPort = 443
-
-const maxALPNLength = 255
 
 // Direct is a direct ICMP echo from this host (MethodDirect).
 type Direct struct {
@@ -115,71 +107,6 @@ func (t TCP) compile(dest Destination) (Params, error) {
 func (t TCP) identity(b *strings.Builder) {
 	writeKey(b, t.Port.String())
 	writeKey(b, t.Family.resolveSpelling())
-}
-
-// QUIC times a QUIC handshake with the target (MethodQUIC).
-type QUIC struct {
-	Port   Port   // port=, 443 by default.
-	ALPN   string // alpn=, "h3" by default.
-	SNI    string // sni=; by default the target's host name, or none for an IP literal.
-	Family Family // resolve_family=, as for Direct.
-	// Verify is verify=, off by default: QUIC probes commonly target an endpoint by IP,
-	// where a certificate check would fail every probe.
-	Verify  Verification
-	Timeout Timeout // timeout=: how long to wait for the handshake.
-}
-
-func (QUIC) local() {}
-
-func (QUIC) method() Method { return MethodQUIC }
-
-func (q QUIC) compile(dest Destination) (Params, error) {
-	port, err := q.Port.resolve(MethodQUIC, PortNumber(defaultQUICPort))
-	if err != nil {
-		return nil, err
-	}
-
-	q.Port = port
-
-	v, err := q.Verify.resolve(VerifyDisabled)
-	if err != nil {
-		return nil, err
-	}
-
-	q.Verify = v
-
-	family, err := resolveFamily(dest, q.Family)
-	if err != nil {
-		return nil, err
-	}
-
-	q.Family = family
-	if q.ALPN == "" {
-		q.ALPN = defaultQUICALPN
-	}
-
-	if len(q.ALPN) > maxALPNLength {
-		return nil, errors.New("ALPN exceeds 255 bytes")
-	}
-
-	if name, ok := dest.Name(); ok && q.SNI == "" {
-		q.SNI = name
-	}
-
-	q.Timeout, err = q.Timeout.resolveWait(handshakeWait)
-	if err != nil {
-		return nil, err
-	}
-
-	return q, nil
-}
-
-func (q QUIC) identity(b *strings.Builder) {
-	writeKey(b, q.Port.String())
-	writeKey(b, q.Family.resolveSpelling())
-	writeKey(b, q.ALPN)
-	writeKey(b, q.SNI)
-	writeKey(b, q.Verify.resolveSpelling())
 }
 
 // Nexthop forces a direct ICMP echo out through a gateway (MethodNexthop). Forcing is

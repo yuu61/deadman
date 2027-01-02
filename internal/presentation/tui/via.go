@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	"github.com/yuu61/deadman/internal/application/monitoring"
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
@@ -8,7 +10,8 @@ import (
 // rejectedLabel is the VIA label of a row that could not be built.
 const rejectedLabel = "error"
 
-const quicPortWithoutDetail = 443
+// handshakePortWithoutDetail is the port a handshake probe's label leaves out.
+const handshakePortWithoutDetail = 443
 
 // rowLabel is a line's VIA label: how its plan probes it, or "error" for a row that could
 // not be built. Static display lines have none.
@@ -28,8 +31,8 @@ func rowLabel(line monitoring.Line) string {
 // planLabel names the selected method and the detail that tells its targets apart.
 func planLabel(plan probe.Plan) string {
 	method := plan.Method().String()
-	if plan.Method() == probe.MethodQUIC {
-		method = "QUIC"
+	if plan.Method() == probe.MethodQUIC || plan.Method() == probe.MethodTLS {
+		method = strings.ToUpper(method)
 	}
 
 	detail := detailFor(plan.Params())
@@ -52,24 +55,31 @@ func detailFor(params probe.Params) string {
 }
 
 // localDetail tells apart the targets of a method this host probes by itself: the port
-// of a TCP probe or a QUIC probe using a port other than 443, the gateway of a forced one.
+// of a TCP probe or of a handshake probe using one other than 443, the gateway of a forced
+// one.
 func localDetail(params probe.LocalParams) string {
 	switch p := params.(type) {
 	case probe.Direct:
 		return ""
 	case probe.TCP:
 		return p.Port.String()
+	case probe.TLS:
+		return handshakePort(p.Port)
 	case probe.QUIC:
-		if p.Port == probe.PortNumber(quicPortWithoutDetail) {
-			return ""
-		}
-
-		return p.Port.String()
+		return handshakePort(p.Port)
 	case probe.Nexthop:
 		return p.Gateway.String()
 	default:
 		return ""
 	}
+}
+
+func handshakePort(port probe.Port) string {
+	if port == probe.PortNumber(handshakePortWithoutDetail) {
+		return ""
+	}
+
+	return port.String()
 }
 
 // relayDetail tells apart the targets of a relayed method by the relay.

@@ -287,15 +287,9 @@ var readers = map[probe.Method]func(p *probeInput) probe.Params{
 		return probe.TCP{Port: p.port(), Family: p.family(), Timeout: p.timeout()}
 	},
 	probe.MethodQUIC: func(p *probeInput) probe.Params {
-		return probe.QUIC{
-			Port:    p.port(),
-			ALPN:    p.take("alpn"),
-			SNI:     p.take("sni"),
-			Verify:  p.verify(),
-			Family:  p.family(),
-			Timeout: p.timeout(),
-		}
+		return probe.QUIC{Handshake: p.handshake(), ALPN: p.take("alpn")}
 	},
+	probe.MethodTLS: func(p *probeInput) probe.Params { return probe.TLS(p.handshake()) },
 	probe.MethodSNMP: func(p *probeInput) probe.Params {
 		return probe.SNMP{Host: p.take("relay"), Community: p.take("community")}
 	},
@@ -330,6 +324,17 @@ var readers = map[probe.Method]func(p *probeInput) probe.Params{
 	probe.MethodNexthop: func(p *probeInput) probe.Params {
 		return probe.Nexthop{Gateway: p.gateway(), Source: p.source(), Timeout: p.timeout()}
 	},
+}
+
+// handshake reads the attributes tls and quic share.
+func (p *probeInput) handshake() probe.Handshake {
+	return probe.Handshake{
+		Port:    p.port(),
+		SNI:     p.take("sni"),
+		Verify:  p.verify(),
+		Family:  p.family(),
+		Timeout: p.timeout(),
+	}
 }
 
 // namespace reads the attributes netns and vrf share.

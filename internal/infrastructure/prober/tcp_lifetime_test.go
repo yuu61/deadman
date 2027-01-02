@@ -85,7 +85,7 @@ func TestTCPHostnameConnectsInCompiledFamily(t *testing.T) {
 func TestTCPDNSFailureDoesNotDialOrInventLoss(t *testing.T) {
 	useProbeDNS(t, nil, nil)
 	p := tcpWithParams(t, "monitor.example.invalid.", probe.TCP{Port: probe.PortNumber(53)})
-	p.dial = func(context.Context, string, string) (net.Conn, error) {
+	p.connect = func(context.Context, string, string) (net.Conn, error) {
 		t.Error("dial attempted after a DNS failure")
 
 		return nil, context.DeadlineExceeded
@@ -134,7 +134,7 @@ func TestCancelEndsATCPDial(t *testing.T) {
 
 	t.Cleanup(func() { close(release) })
 
-	p.dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+	p.connect = func(ctx context.Context, network, address string) (net.Conn, error) {
 		if network != "tcp" || address != "127.0.0.1:53" {
 			t.Errorf("dial = %s/%s", network, address)
 		}
@@ -173,15 +173,14 @@ func TestTCPRouteCheckOutlivesTheWait(t *testing.T) {
 	p := tcpWithParams(t, "192.0.2.1", probe.TCP{
 		Port: probe.PortNumber(443), Timeout: probe.TimeoutAfter(10 * time.Millisecond),
 	})
-	p.dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		if network == "tcp" {
-			<-ctx.Done()
+	p.connect = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		<-ctx.Done()
 
-			return nil, &net.OpError{
-				Op: "dial", Net: network, Err: os.NewSyscallError("connect", errTCPHostUnreach),
-			}
+		return nil, &net.OpError{
+			Op: "dial", Net: network, Err: os.NewSyscallError("connect", errTCPHostUnreach),
 		}
-
+	}
+	p.route = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -211,19 +210,16 @@ func TestTCPUnreachableChecksThisHostsRoute(t *testing.T) {
 
 			var networks []string
 
-			p.dial = func(_ context.Context, network, address string) (net.Conn, error) {
-				networks = append(networks, network)
+			p.connect = func(_ context.Context, network, address string) (net.Conn, error) {
+				networks = append(networks, network+"/"+address)
 
-				if address != "192.0.2.1:443" {
-					t.Errorf("dial address = %q", address)
+				return nil, &net.OpError{
+					Op: "dial", Net: network,
+					Err: os.NewSyscallError("connect", errTCPHostUnreach),
 				}
-
-				if network == "tcp" {
-					return nil, &net.OpError{
-						Op: "dial", Net: network,
-						Err: os.NewSyscallError("connect", errTCPHostUnreach),
-					}
-				}
+			}
+			p.route = func(_ context.Context, network, address string) (net.Conn, error) {
+				networks = append(networks, network+"/"+address)
 
 				if c.routeErr != nil {
 					return nil, &net.OpError{Op: "dial", Net: network, Err: c.routeErr}
@@ -239,7 +235,7 @@ func TestTCPUnreachableChecksThisHostsRoute(t *testing.T) {
 				t.Fatalf("Send = %+v, want %v", got, c.want)
 			}
 
-			if !slices.Equal(networks, []string{"tcp", "udp"}) {
+			if !slices.Equal(networks, []string{"tcp/192.0.2.1:443", "udp/192.0.2.1:443"}) {
 				t.Errorf("dialed %v, want tcp then the udp route check", networks)
 			}
 		})

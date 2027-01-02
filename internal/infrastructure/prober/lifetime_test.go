@@ -96,6 +96,7 @@ func sendsResolvingAName(t *testing.T) map[string]func(context.Context) probe.Re
 		"native_echo": icmp.sendNativeEcho,
 		"quic":        build(probe.QUIC{}).Send,
 		"tcp":         build(probe.TCP{Port: probe.PortNumber(53)}).Send,
+		"tls":         build(probe.TLS{}).Send,
 	}
 }
 

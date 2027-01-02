@@ -29,17 +29,8 @@ type quicPinger struct {
 }
 
 func newQUICPinger(dest probe.Destination, params probe.QUIC) (probe.Pinger, error) {
-	// The SNI field is sent even with verification off, and real h3 front ends
-	// (Cloudflare/Google) require it — so a bare-IP target, whose plan has no SNI, may
-	// need an explicit sni= to complete the handshake (documented in docs/configuration.md).
-	//
-	// #nosec G402 -- TLS verification is opt-in via verify=on; QUIC probes target
-	// endpoints (often by IP) where a SAN/cert check would otherwise fail every probe.
-	tlsConfig := &tls.Config{
-		InsecureSkipVerify: params.Verify != probe.VerifyEnabled,
-		NextProtos:         []string{params.ALPN},
-		ServerName:         params.SNI,
-	}
+	tlsConfig := handshakeTLSConfig(dest, params.Handshake)
+	tlsConfig.NextProtos = []string{params.ALPN}
 
 	timeout := params.Timeout.Duration()
 
