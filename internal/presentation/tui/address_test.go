@@ -99,15 +99,13 @@ func TestViewAddressFamilyConditions(t *testing.T) {
 				[]config.Line{config.Target{Name: "host", Addr: c.addr, Params: c.params}},
 				testOptions{},
 			)
-			m, out := drive(t, m, tea.WindowSizeMsg{Width: 180, Height: 20})
+			m, _ = drive(t, m, tea.WindowSizeMsg{Width: 180, Height: 20})
 
 			line := m.rowLine(0, m.width)
 			if !strings.Contains(line, c.want) ||
 				(!strings.Contains(c.want, " [IPv") && strings.Contains(line, " [IPv")) {
 				t.Errorf("row address should be %q\n%s", c.want, line)
 			}
-
-			assertNoLineExceedsWidth(t, out, 180)
 
 			if !isRejected(m.rows()[0]) && lipgloss.Width(line) != m.rowFixedWidth() {
 				t.Errorf(

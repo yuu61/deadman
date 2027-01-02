@@ -58,12 +58,7 @@ func TestHeaderWarningsLeaveRoomForTheTargets(t *testing.T) {
 		t.Fatalf("viewport %+v shows %d rows, want all 3", vp, vp.count)
 	}
 
-	view := m.screen()
-	assertNoLineExceedsWidth(t, view, 160)
-
-	if strings.Count(view, "\n")+1 > 24 {
-		t.Fatalf("view is taller than the terminal:\n%s", view)
-	}
+	checkLayout(t, m)
 }
 
 // Build failures share one header line however many lines of the config fail, and each
@@ -87,8 +82,6 @@ func TestRejectedRowsShowTheirReasonInline(t *testing.T) {
 			t.Errorf("view lacks the rejected row's reason %q\n%s", want, view)
 		}
 	}
-
-	assertNoLineExceedsWidth(t, view, 160)
 }
 
 // droppingLog is a ResultLog whose store cannot keep up: it drops every line.

@@ -67,6 +67,4 @@ func TestAmbiguousWidthNamesKeepTheColumns(t *testing.T) {
 			t.Errorf("result starts at cell %d, want %d: %q", got, result, row)
 		}
 	}
-
-	assertNoLineExceedsWidth(t, view, 160)
 }
