@@ -144,12 +144,14 @@ func TestReloadPreparationDoesNotBlockUpdates(t *testing.T) {
 // closeCounter is a never-replying adapter that counts how often it is released.
 type closeCounter struct {
 	closed   atomic.Int32
-	released chan struct{}
+	released chan struct{} // closed by the first release.
 }
+
+func newCloseCounter() *closeCounter { return &closeCounter{released: make(chan struct{})} }
 
 func (*closeCounter) Send(context.Context) probe.Result { return probe.FailedResult() }
 func (c *closeCounter) Close() {
-	if c.closed.Add(1) == 1 && c.released != nil {
+	if c.closed.Add(1) == 1 {
 		close(c.released)
 	}
 }
@@ -161,7 +163,7 @@ func TestProgramExitReleasesUndeliveredReload(t *testing.T) {
 	defer close(release)
 
 	proceed := make(chan struct{})
-	adapter := &closeCounter{released: make(chan struct{})}
+	adapter := newCloseCounter()
 	reads := 0
 	svc := monitoring.NewService(monitoring.Ports{
 		NewPinger: func(probe.Plan, string) (probe.Pinger, error) {
@@ -254,7 +256,7 @@ func countingService(src *testSource) (*monitoring.Service, *[]*closeCounter) {
 
 	svc := monitoring.NewService(monitoring.Ports{
 		NewPinger: func(probe.Plan, string) (probe.Pinger, error) {
-			p := &closeCounter{}
+			p := newCloseCounter()
 			built = append(built, p)
 
 			return p, nil
@@ -291,12 +293,20 @@ func TestReloadAppliesOnlyLatestRequest(t *testing.T) {
 		t.Fatal("older completion replaced the latest config")
 	}
 
-	// The superseded preparation never runs, so its adapter is released right away; the
-	// applied one stays open for the running session.
-	if first, applied := (*built)[0], (*built)[1]; first.closed.Load() != 1 ||
-		applied.closed.Load() != 0 {
+	superseded, applied := (*built)[0], (*built)[1]
+
+	// The second request ended the first one's context, which releases its adapter on a
+	// goroutine of its own, so the late completion can be handled before that is done.
+	select {
+	case <-superseded.released:
+	case <-time.After(time.Second):
+		t.Fatal("the superseded reload kept its adapter")
+	}
+
+	// The applied one stays open for the running session.
+	if superseded.closed.Load() != 1 || applied.closed.Load() != 0 {
 		t.Fatalf("closed: superseded=%d applied=%d, want 1 and 0",
-			first.closed.Load(), applied.closed.Load())
+			superseded.closed.Load(), applied.closed.Load())
 	}
 }
 
