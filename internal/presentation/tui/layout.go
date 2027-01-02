@@ -7,94 +7,92 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// layout is what the terminal size and the rows make of the preferences: the column
-// widths, recomputed by recalcWidths, and the scroll position.
+// layout is what the terminal size and the rows make of the preferences. It is kept because
+// every frame reads it. refreshSections and measureColumns make what the rows decide, when
+// they change, and arrange the rest, at the end of every Update.
 type layout struct {
 	width, height int
 
-	hostW, addrW, viaW, resW int
-
-	// statW is the rendered width of each stat column (keyed by column key), sized to
-	// the widest header/cell across targets so a long-uptime SNT/FAIL count (or a
-	// >=10000 ms stat) widens its column instead of overflowing the fixed header and
-	// shifting the result bar. Recomputed in recalcWidths.
-	statW map[string]int
+	// colW is the width of each column, shown or not, by column key (see measureColumns).
+	colW map[string]int
+	resW int // the width of the RESULT bar.
 
 	scrollTop       int // first visible row when the list exceeds the viewport; moved with j/k/g/G/PgUp/PgDn.
 	sections        []splitSection
 	sectionCapacity int
-	grid            splitGrid // immutable column indices, refreshed when sections or the effective count change.
+	grid            splitGrid // immutable column indices of the sections (see refreshSplitGrid).
 }
 
-// recalcWidths recomputes the dynamic column widths and returns the updated model,
-// keeping every Model method a value receiver.
-func (m Model) recalcWidths() Model {
+// measureColumns sizes each column to what the rows put in it. It reads every row, so it
+// runs only when the rows or the stat precision change; a result only widens its stat
+// columns (see widenStatColumns).
+func (m Model) measureColumns() Model {
 	// Seed the floors with a trailing space (len("HOSTNAME ") = 9,
 	// len("ADDRESS ") = 8).
-	hlen := len("HOSTNAME ")
+	host, addr, via := len("HOSTNAME "), len("ADDRESS "), len("VIA")
 
-	for _, r := range m.rows() {
-		hlen = max(hlen, lipgloss.Width(rowIdentity(r).name))
+	for i := range m.rows() {
+		id := m.identityOf(i)
+		host = max(host, lipgloss.Width(id.name))
+		addr = max(addr, lipgloss.Width(id.addr))
+		via = max(via, lipgloss.Width(id.via))
 	}
 
-	if hlen > maxHostnameLength {
-		hlen = maxHostnameLength
-	}
-
-	m.hostW = hlen
-
-	alen := len("ADDRESS ")
-
-	for _, r := range m.rows() {
-		alen = max(alen, lipgloss.Width(rowIdentity(r).addr))
-	}
-
-	if alen > maxAddressLength {
-		alen = maxAddressLength
+	if addr > maxAddressLength {
+		addr = maxAddressLength
 	} else {
-		alen += 5
+		addr += 5
 	}
 
-	m.addrW = alen
+	m.colW = map[string]int{
+		colHost: min(host, maxHostnameLength),
+		colAddr: addr,
+		colVia:  min(via, maxViaLength),
+	}
 
-	m.viaW = m.viaWidth()
+	for _, c := range statColumns {
+		m.colW[c.Key] = len(c.header(m.precMode()))
+	}
 
-	// Size the stat columns before the fixed width: rowFixedWidth measures statsHeader,
-	// which now pads each stat column to statW.
-	m.statW = m.computeStatWidths()
+	for _, r := range m.rows() {
+		if st, ok := rowStats(r); ok {
+			m.widenStatColumns(st)
+		}
+	}
 
-	// The terminal width is split across effectiveCols newspaper columns; resW
-	// absorbs the leftover within one column's content width. With a single column
-	// colContentWidth == m.width, so this matches the original full-width bar exactly.
-	used := m.rowFixedWidth()
-	m.resW = max(m.colContentWidth()-used, minResultWidth)
+	return m
+}
 
+// arrange fits the table to the terminal: the sections to the newspaper columns, the bar to
+// what the other columns leave of one, and the scroll position to the rows that stay out of
+// sight. Update ends with it, whatever the message changed. It reads no row.
+func (m Model) arrange() Model {
 	m = m.refreshSplitGrid()
+	// The bar absorbs what is left of one newspaper column. With a single one that is the
+	// whole terminal.
+	m.resW = max(m.colContentWidth()-m.rowFixedWidth(), minResultWidth)
+	m.scrollTop = m.scrollMetrics().top
 
 	return m
 }
 
 // rowFixedWidth is the display width of one row's fixed part — everything left of
-// the result bar: the arrow, HOSTNAME, ADDRESS, the optional VIA column, the stats
-// columns, and the two-space gap. The result bar fills whatever column width
-// remains. recalcWidths (to size the bar) and minColumnWidth (to size a column) both
-// derive from this, so the two can never drift.
+// the result bar: the arrow, the shown structural columns with a space after each, the shown
+// stats columns, and the two-space gap. arrange (to size the bar) and minColumnWidth (to
+// size a column) both derive from this, so the two can never drift.
 func (m Model) rowFixedWidth() int {
-	// arrow [+ host + 1] [+ addr + 1] [+ via + 1] + statsHeader + 2. The optional
-	// segments gate on the SAME columnVisible calls headerLine/targetLine use, so the
-	// measured fixed width and the rendered row can never drift (a drift would mis-size
-	// the result bar).
-	used := len(arrow) + len(m.statsHeader()) + 2
-	if m.columnVisible(colHost) {
-		used += m.hostW + 1
+	used := len(arrow) + 2
+
+	for _, c := range structuralCols {
+		if m.columnVisible(c.Key) {
+			used += m.colW[c.Key] + 1
+		}
 	}
 
-	if m.columnVisible(colAddr) {
-		used += m.addrW + 1
-	}
-
-	if m.columnVisible(colVia) {
-		used += m.viaW + 1
+	for _, c := range statColumns {
+		if m.columnVisible(c.Key) {
+			used += m.colW[c.Key]
+		}
 	}
 
 	return used
@@ -162,22 +160,6 @@ func (m Model) colContentWidth() int {
 	eff := m.effectiveCols()
 
 	return (m.width - (eff-1)*colGutterWidth) / eff
-}
-
-// viaWidth is the display width of the VIA column: the widest target label,
-// floored by the "VIA" header and capped at maxViaLength.
-func (m Model) viaWidth() int {
-	w := len("VIA")
-
-	for _, label := range m.labels {
-		w = max(w, lipgloss.Width(label))
-	}
-
-	if w > maxViaLength {
-		w = maxViaLength
-	}
-
-	return w
 }
 
 // viewport describes which slice of rows View renders. When the list fits the
@@ -307,14 +289,4 @@ func (m Model) headerWarnings() []string {
 	}
 
 	return lines
-}
-
-// clampScroll re-pins scrollTop into the current valid range, used after a resize
-// or a reload that shrinks the target set. It preserves the position while the list
-// still overflows; growing the terminal until everything fits naturally lands at the
-// top (scrollMetrics returns top 0 when no scrolling is needed).
-func (m Model) clampScroll() Model {
-	m.scrollTop = m.scrollMetrics().top
-
-	return m
 }

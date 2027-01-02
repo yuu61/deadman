@@ -205,7 +205,7 @@ func TestLongerWarningRecomputesTheLayout(t *testing.T) {
 		testOptions{Cols: 4},
 	)
 
-	width := 4*m.recalcWidths().minColumnWidth() + 3*colGutterWidth
+	width := 4*m.minColumnWidth() + 3*colGutterWidth
 	size := tea.WindowSizeMsg{Width: width, Height: nonWarnLines + 1 + 3}
 
 	m, _ = drive(t, m, size, success(1))
@@ -219,9 +219,35 @@ func TestLongerWarningRecomputesTheLayout(t *testing.T) {
 	if got := m.scrollMetrics(); got.cols != 4 || !got.active {
 		t.Fatalf("viewport %+v after the warning grew, want four columns that scroll", got)
 	}
+}
 
-	if want := m.recalcWidths(); m.resW != want.resW {
-		t.Errorf("bar is %d cells wide, want %d", m.resW, want.resW)
+// The first warning the log raises takes a line from the targets, as a longer one does: nine
+// of them stop fitting in three columns.
+func TestFirstLogWarningRecomputesTheLayout(t *testing.T) {
+	for name, log := range map[string]textLog{
+		"dropped": {dropped: true},
+		"failing": {err: errors.New("disk full")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := openModel(
+				t,
+				loggedService(stubHost{}, sourceOf(manySpecs(9), testOptions{}), log),
+				testOptions{Cols: 4},
+			)
+
+			width := 4*m.minColumnWidth() + 3*colGutterWidth
+
+			m, _ = drive(t, m, tea.WindowSizeMsg{Width: width, Height: nonWarnLines + 3})
+			if got := m.scrollMetrics(); got.cols != 3 || got.active {
+				t.Fatalf("viewport %+v, want three columns that fit", got)
+			}
+
+			// updateModel checks the layout that the answer leaves.
+			m, _ = drive(t, m, success(1))
+			if got := m.scrollMetrics(); got.cols != 4 || !got.active {
+				t.Fatalf("viewport %+v after the warning, want four columns that scroll", got)
+			}
+		})
 	}
 }
 

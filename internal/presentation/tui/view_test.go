@@ -35,12 +35,12 @@ func drive(t *testing.T, m Model, msgs ...tea.Msg) (Model, string) {
 		case until:
 			m = prog.pump(t, m, msg)
 		default:
-			next, cmd := m.Update(msg)
+			next, cmd := updateModel(t, m, msg)
 			if _, reload := msg.(reloadMsg); reload {
-				next, cmd = deliver(t, asModel(t, next), cmd)
+				next, cmd = deliver(t, next, cmd)
 			}
 
-			m = asModel(t, next)
+			m = next
 
 			prog.run(cmd)
 		}
@@ -80,7 +80,7 @@ func checkLayout(t *testing.T, m Model) {
 // fillWideCounts fills every target's history with full successes and forces 6-digit
 // Snt/Loss, so the stat columns outgrow their 5-wide header and the layout must shrink
 // the result bar.
-func fillWideCounts(m Model) {
+func fillWideCounts(m Model) Model {
 	for i, r := range m.rows() {
 		row, ok := r.(monitoring.Monitored)
 		if !ok {
@@ -95,8 +95,10 @@ func fillWideCounts(m Model) {
 		row.Target = fixture.Snapshot()
 		row.Target.Snt = 123456
 		row.Target.Loss = 654321
-		m.lines[i] = row // the rows share the caller's backing array.
+		m.lines[i] = row
 	}
+
+	return m.measureColumns()
 }
 
 // assertNoLineExceedsWidth fails if any rendered line is wider than width.
@@ -147,7 +149,7 @@ func TestViewRendersTargetsAndSeparator(t *testing.T) {
 }
 
 func TestSeparatorCellWidth(t *testing.T) {
-	m := Model{hostW: 9}
+	m := Model{colW: map[string]int{colHost: 9}}
 
 	for _, c := range []struct {
 		label, want string
@@ -167,7 +169,7 @@ func TestSeparatorCellWidth(t *testing.T) {
 	}
 
 	for _, hostWidth := range []int{9, 16, 20} {
-		m.hostW = hostWidth
+		m.colW[colHost] = hostWidth
 
 		for _, label := range []string{"", "Congre Routers / Switches", strings.Repeat("\u793e\u5185\u7db2", 100)} {
 			for width := range 150 {
@@ -1222,7 +1224,7 @@ func TestViewFitsTinyTerminal(t *testing.T) {
 	m.hostInfo = "From: ＨＯＳＴ (2001:db8::1)"
 	m.opts.Version = strings.Repeat("ＶＥＲ", 20)
 	m.warnings = []string{strings.Repeat("ＷＡＲＮ", 40)}
-	fillWideCounts(m)
+	m = fillWideCounts(m)
 
 	for _, width := range []int{1, 2, 5, 10, 20, 30, 80} {
 		for _, height := range []int{1, 2, 4, 6, 10, 20} {

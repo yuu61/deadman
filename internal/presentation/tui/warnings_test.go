@@ -43,7 +43,7 @@ func TestHeaderWarningsLeaveRoomForTheTargets(t *testing.T) {
 		m.configWarns = append(m.configWarns, fmt.Sprintf("warning %d", i))
 	}
 
-	m = m.composeWarnings().recalcWidths().clampScroll()
+	m = m.composeWarnings().arrange()
 
 	shown := m.headerWarnings()
 	if limit := (24 - nonWarnLines) / 2; len(shown) != limit {

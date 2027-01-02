@@ -204,22 +204,20 @@ func (m Model) titleLine() string {
 }
 
 func (m Model) headerLine() string {
-	h := rear
-	if m.columnVisible(colHost) {
-		h += padCell("HOSTNAME", m.hostW) + " "
+	var h strings.Builder
+	h.WriteString(rear)
+
+	for _, c := range structuralCols {
+		if m.columnVisible(c.Key) {
+			h.WriteString(padCell(c.Key, m.colW[c.Key]))
+			h.WriteByte(' ')
+		}
 	}
 
-	if m.columnVisible(colAddr) {
-		h += padCell("ADDRESS", m.addrW) + " "
-	}
+	h.WriteString(m.statsHeader())
+	h.WriteString("  RESULT")
 
-	if m.columnVisible(colVia) {
-		h += padCell("VIA", m.viaW) + " "
-	}
-
-	h += m.statsHeader() + "  RESULT"
-
-	return m.styleBold.Styled(h)
+	return m.styleBold.Styled(h.String())
 }
 
 // rowLine renders the line at absolute index idx: a separator spans width, and a row
@@ -271,8 +269,7 @@ func (m Model) targetLine(idx int, r monitoring.Monitored) string {
 		mark = m.markColumn()
 	}
 
-	id := rowIdentity(r)
-	text := m.rowText(m.arrowFor(idx), mark, id.name, id.addr, m.labels[idx], t.Stats)
+	text := m.rowText(m.arrowFor(idx), mark, m.identityOf(idx), t.Stats)
 
 	return text + m.resultBar(t)
 }
@@ -281,7 +278,7 @@ func (m Model) targetLine(idx int, r monitoring.Monitored) string {
 // arrow, shows the statistics of no probe and a single failure cell followed by why it
 // could not be built (within the RESULT column), and is bold like any row not answering.
 func (m Model) rejectedLine(idx int, r monitoring.Rejected) string {
-	text := m.rowText(rear, "", r.Name, r.Addr, m.labels[idx], monitor.Stats{})
+	text := m.rowText(rear, "", m.identityOf(idx), monitor.Stats{})
 	cell := m.styleFail.Styled(resultbar.FailureGlyph)
 
 	if w := m.resW - len(resultbar.FailureGlyph) - 1; w > 0 {
@@ -293,34 +290,31 @@ func (m Model) rejectedLine(idx int, r monitoring.Rejected) string {
 
 // rowText renders a row left of its RESULT bar: the arrow, the shown identity columns
 // (mark underlines one of them) and the statistics. A row not answering is bold.
-func (m Model) rowText(ar, mark, name, addr, via string, st monitor.Stats) string {
-	cell := func(key, s string, w int) string {
-		if key == mark {
-			return m.markedCell(s, w)
+func (m Model) rowText(ar, mark string, id identity, st monitor.Stats) string {
+	var text strings.Builder
+	text.WriteString(ar)
+
+	for _, c := range structuralCols {
+		if !m.columnVisible(c.Key) {
+			continue
 		}
 
-		return padCell(s, w)
+		cell := padCell
+		if c.Key == mark {
+			cell = m.markedCell
+		}
+
+		text.WriteString(cell(c.Text(id), m.colW[c.Key]))
+		text.WriteByte(' ')
 	}
 
-	text := ar
-	if m.columnVisible(colHost) {
-		text += cell(colHost, name, m.hostW) + " "
-	}
+	text.WriteString(m.statsLine(st))
 
-	if m.columnVisible(colAddr) {
-		text += cell(colAddr, addr, m.addrW) + " "
-	}
-
-	if m.columnVisible(colVia) {
-		text += cell(colVia, via, m.viaW) + " "
-	}
-
-	text += m.statsLine(st)
 	if st.State != monitor.Up {
-		text = m.styleBold.Styled(text)
+		return m.styleBold.Styled(text.String())
 	}
 
-	return text
+	return text.String()
 }
 
 // failShown reports whether t's RESULT bar, as far as targetLine draws it, shows a
@@ -339,9 +333,9 @@ func (m Model) failShown(t monitor.Snapshot) bool {
 // the first one shown of HOSTNAME, ADDRESS and VIA, so hiding the name moves the mark
 // rather than dropping it. It is "" when all three are hidden.
 func (m Model) markColumn() string {
-	for _, k := range structuralCols {
-		if m.columnVisible(k) {
-			return k
+	for _, c := range structuralCols {
+		if m.columnVisible(c.Key) {
+			return c.Key
 		}
 	}
 
@@ -453,7 +447,7 @@ func (m Model) separatorCell(w int, label string) string {
 	if label != "" {
 		start := len("--- ")
 		if m.columnVisible(colHost) {
-			start = max(m.hostW/2, 1)
+			start = max(m.colW[colHost]/2, 1)
 		}
 
 		text = ansi.Truncate(strings.Repeat("-", start-1)+" "+label+" ", n, "")

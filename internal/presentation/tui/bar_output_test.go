@@ -20,7 +20,8 @@ func TestLongResultBarOutput(t *testing.T) {
 		colorprofile.ASCII, colorprofile.ANSI, colorprofile.ANSI256, colorprofile.TrueColor,
 	} {
 		t.Run(profile.String(), func(t *testing.T) {
-			m := withColor(t, Model{resW: resultHistoryCap, scale: 10}, profile, darkBackground)
+			m := withColor(t, Model{scale: 10}, profile, darkBackground)
+			m.resW = resultHistoryCap
 
 			var snapshot monitor.Snapshot
 
@@ -80,7 +81,8 @@ func assertResultBarTransitions(
 ) {
 	t.Helper()
 
-	m := withColor(t, Model{resW: 8, scale: 10, bar: bar, logIdx: logIdx}, profile, darkBackground)
+	m := withColor(t, Model{scale: 10, bar: bar, logIdx: logIdx}, profile, darkBackground)
+	m.resW = 8
 
 	var snapshot monitor.Snapshot
 

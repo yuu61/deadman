@@ -121,7 +121,7 @@ const (
 	colFail = "FAIL"
 
 	// colHost, colAddr and colVia are the structural string columns. Unlike the
-	// statColumns they are variable-width and rendered in view.go, but they share the
+	// statColumns they are as wide as the rows' text, but they share the
 	// same visibility map, so the "columns" directive and the h/a/v keys can hide
 	// each. RESULT (the result bar) is deadman's signature and has no key — it is
 	// always shown, so it is deliberately absent from the map.
@@ -130,16 +130,23 @@ const (
 	colVia  = "VIA"
 )
 
-// structuralCols is the ordered registry of the variable-width string columns
-// (rendered in view.go, not in statColumns). They are seeded shown in buildVisible
-// and gated identically in headerLine/targetLine and rowFixedWidth, so the rendered
-// width and the result-bar budget can never disagree.
-var structuralCols = []string{colHost, colAddr, colVia}
+// structuralColumn is one of the string columns left of the statistics. Its key is its header.
+type structuralColumn struct {
+	Key  string
+	Text func(id identity) string // what a row shows in it.
+}
+
+// structuralCols is the ordered registry of the structural columns. The header row, each
+// target row, the recent-failure mark and the width of a row's fixed part go through it.
+var structuralCols = []structuralColumn{
+	{Key: colHost, Text: func(id identity) string { return id.name }},
+	{Key: colAddr, Text: func(id identity) string { return id.addr }},
+	{Key: colVia, Text: func(id identity) string { return id.via }},
+}
 
 // statColumns is the ordered registry of statistics columns. The header row, each
-// target row, and the width math in recalcWidths all derive from this single
-// list, so adding a column is one entry here (and it is hideable for free, keyed
-// by Key). HOSTNAME/ADDRESS/RESULT are structural columns and live in view.go.
+// target row, and the column widths all derive from this single list, so adding a
+// column is one entry here (and it is hideable for free, keyed by Key).
 var statColumns = []statColumn{
 	{
 		Key:    colLoss,
@@ -204,8 +211,8 @@ func buildVisible(overrides map[string]bool) map[string]bool {
 		v[c.Key] = true
 	}
 
-	for _, k := range structuralCols {
-		v[k] = true
+	for _, c := range structuralCols {
+		v[c.Key] = true
 	}
 
 	for k, show := range overrides {
@@ -217,74 +224,24 @@ func buildVisible(overrides map[string]bool) map[string]bool {
 	return v
 }
 
-// computeStatWidths sizes each stat column to the widest of its header and its rendered
-// cells across all targets. A long-uptime SNT/FAIL count (or a rare >=10000 ms stat)
-// overflows the fixed 5-wide header, so without this the row grows past statsHeader's
-// budget and shifts the result bar, breaking alignment. Below 10000 every cell fits the
-// header width, so the result is identical to the fixed-width form (no layout change).
-func (m Model) computeStatWidths() map[string]int {
+// widenStatColumns widens the stat columns to st's cells: a long-uptime SNT/FAIL count, or a
+// stat of 10000 ms or more, is wider than its header, and would push the RESULT bar out of
+// line. A column that grew stays as wide until the next measureColumns, so a value that
+// shrinks back does not move the table.
+func (m Model) widenStatColumns(st monitor.Stats) {
 	mode := m.precMode()
-	w := make(map[string]int, len(statColumns))
-
 	for _, c := range statColumns {
-		cw := len(c.header(mode))
-
-		for _, r := range m.rows() {
-			if st, ok := rowStats(r); ok {
-				cw = max(cw, len(c.cell(st, mode)))
-			}
-		}
-
-		w[c.Key] = cw
+		m.colW[c.Key] = max(m.colW[c.Key], len(c.cell(st, mode)))
 	}
-
-	return w
 }
 
-// growStatWidths widens the stat columns for the just-updated row if its cells now
-// exceed the current width (e.g. a counter crossed a digit boundary), recomputing the
-// result bar only when a width actually grew. Stat widths only grow within a session
-// (counters increase until a reload/refresh recomputes from scratch), so this O(1) path
-// replaces a full per-probe recalcWidths that would be O(N) per result. A nil statW
-// (before the first recalcWidths) is left for that pass to seed.
-func (m Model) growStatWidths(st monitor.Stats) Model {
-	if m.statW == nil {
-		return m
-	}
-
-	mode := m.precMode()
-	grew := false
-
-	for _, c := range statColumns {
-		if w := len(c.cell(st, mode)); w > m.statW[c.Key] {
-			m.statW[c.Key] = w
-			grew = true
-		}
-	}
-
-	if grew {
-		used := m.rowFixedWidth()
-		m.resW = max(m.colContentWidth()-used, minResultWidth)
-		m = m.refreshSplitGrid()
-	}
-
-	return m
-}
-
-// padStat left-pads a stat header/cell to its column's computed width (statW), keeping
-// the value right-aligned. A nil statW (a Model not built through recalcWidths) or a
-// width not exceeding the rendered string is a no-op, so the fixed-width formatters
-// still apply unchanged.
+// padStat left-pads a stat header/cell to its column's width, keeping the value
+// right-aligned.
 func (m Model) padStat(key, s string) string {
-	if d := m.statW[key] - len(s); d > 0 {
-		return strings.Repeat(" ", d) + s
-	}
-
-	return s
+	return strings.Repeat(" ", m.colW[key]-len(s)) + s
 }
 
-// statsHeader builds the statistics header from the visible columns. It also
-// drives the width math in recalcWidths, so the header and each row stay aligned.
+// statsHeader builds the statistics header from the visible columns.
 func (m Model) statsHeader() string {
 	mode := m.precMode()
 

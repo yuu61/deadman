@@ -101,12 +101,13 @@ func TestSingleColumnWideCountKeepsRowWidth(t *testing.T) {
 
 	m, _ = drive(t, m, tea.WindowSizeMsg{Width: width, Height: 40})
 
-	// Fill history so the bar is full, then force 6-digit SNT/FAIL.
-	fillWideCounts(m)
+	before := m.resW
 
-	// A layout recompute (a resize here; in the app, every probe result) picks up the
-	// widened stat columns and shrinks the result bar to keep the row aligned.
-	drive(t, m, tea.WindowSizeMsg{Width: width, Height: 40})
+	// Any message fits the bar to the widened columns; the resize only has drive check it.
+	m, _ = drive(t, fillWideCounts(m), tea.WindowSizeMsg{Width: width, Height: 40})
+	if want := before - 2*len("56"); m.resW != want {
+		t.Errorf("bar is %d cells wide beside 6-digit counts, want %d", m.resW, want)
+	}
 }
 
 // LOSS rounds, but a row that lost any probe never shows 0% beside a non-zero FAIL, and

@@ -5,16 +5,16 @@ import (
 	"github.com/yuu61/deadman/internal/domain/monitor"
 )
 
-// identity is what a row's HOSTNAME and ADDRESS columns show.
-type identity struct{ name, addr string }
+// identity is what a row's structural columns show.
+type identity struct{ name, addr, via string }
 
-// rowIdentity returns the name and address a line shows; static lines show none.
-func rowIdentity(line monitoring.Line) identity {
-	switch l := line.(type) {
+// identityOf returns what the line at idx shows; static lines show nothing.
+func (m Model) identityOf(idx int) identity {
+	switch l := m.lines[idx].(type) {
 	case monitoring.Monitored:
-		return identity{l.Target.Name, addressLabel(l.Target.Addr, l.Plan)}
+		return identity{l.Target.Name, addressLabel(l.Target.Addr, l.Plan), m.labels[idx]}
 	case monitoring.Rejected:
-		return identity{l.Name, l.Addr}
+		return identity{l.Name, l.Addr, m.labels[idx]}
 	case monitoring.Blank, monitoring.Separator, monitoring.ColumnBreak:
 		return identity{}
 	default:

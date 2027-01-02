@@ -4,18 +4,16 @@ import tea "charm.land/bubbletea/v2"
 
 // handleKey processes a keypress: the control keys (quit, refresh 'r', reload 'R')
 // are handled here; the display-only keys are delegated to handleViewKey.
-func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c":
 		m.Close()
 
 		return m, tea.Quit
 	case "r":
-		// Refresh resets the counters to 0, so the stat columns may shrink back; the
-		// per-probe growStatWidths only widens, so refreshActiveRows recomputes the layout.
 		m.session.ResetStatistics()
 
-		return m.refreshActiveRows(), nil
+		return m.refreshRows(), nil
 	case "R":
 		return m, m.inbox.command(m.session.Reload())
 	}
@@ -27,52 +25,35 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // HOSTNAME/ADDRESS/VIA ('h'/'a'/'v') column toggles, the RTT-bar scale (up/down) and
 // its log factor ('l'), the stat precision ('p'), the RESULT-bar glyph set ('b'), and
 // the newspaper-column count ('['/']'). An unknown key leaves the model unchanged.
-//
-// The layout-changing keys clampScroll after recalcWidths: a stat-column toggle
-// shifts minColumnWidth, which can change effectiveCols and thus the vertical
-// capacity, so the scroll position must be re-pinned just like a column-count change.
 func (m Model) handleViewKey(msg tea.KeyPressMsg) Model {
 	switch msg.String() {
 	case "m":
-		// Toggle the MIN/MAX pair: show both unless both are already shown. The
-		// header width changes, so the result-bar column (and the multi-column fit)
-		// are recomputed.
+		// Toggle the MIN/MAX pair: show both unless both are already shown.
 		show := !m.visible[colMin] || !m.visible[colMax]
 		m.visible[colMin] = show
 		m.visible[colMax] = show
-
-		return m.recalcWidths().clampScroll()
 	case "h", "a", "v":
-		// Toggle a structural string column: HOSTNAME ('h'), ADDRESS ('a') or VIA
-		// ('v'). Each one's width feeds the result-bar column and the multi-column
-		// fit, so recompute the layout and re-pin the scroll, like the MIN/MAX toggle.
+		// Toggle a structural string column: HOSTNAME ('h'), ADDRESS ('a') or VIA ('v').
 		m.viewPrefs = m.toggleStructuralCol(msg.String())
-
-		return m.recalcWidths().clampScroll()
 	case "up", "down", "l":
 		// RTT-bar scale (up/down step the ladder) and its log factor ('l' cycles
 		// 0->e->e²->0). Glyphs are bucketed at render time, so the bar re-buckets
 		// with no width change.
 		m.viewPrefs = m.adjustRTTScale(msg.String())
-
-		return m
 	case "p":
-		// Cycle the stat precision (ms -> ms.1 -> ms.2 -> ms.3); the column width
-		// changes, so recompute the result-bar layout.
+		// Cycle the stat precision (ms -> ms.1 -> ms.2 -> ms.3), which every cell of the
+		// time-stat columns is as wide as.
 		m.precIdx = (m.precIdx + 1) % len(precisionModes)
 
-		return m.recalcWidths().clampScroll()
+		return m.measureColumns()
 	case "b":
 		// Cycle the RESULT-bar glyph set (block -> ascii -> digit). Every glyph is one
 		// cell and is chosen at render time, so no width changes.
 		m.bar = m.bar.Next()
-
-		return m
 	case "[", "]":
 		// Adjust the newspaper-column count (']' more, '[' fewer; effectiveCols clamps
-		// it to what the width fits). The count changes both the per-column width and
-		// the vertical capacity, so recompute the widths and re-pin the scroll.
-		return m.adjustCols(msg.String()).recalcWidths().clampScroll()
+		// it to what the width fits).
+		return m.adjustCols(msg.String())
 	case "k", "j", "pgup", "pgdown", "g", "G", "home", "end":
 		// Scroll the row window. When the list fits the screen these are no-ops
 		// (maxTop is 0). The arrows stay bound to the RTT-bar scale.
@@ -101,9 +82,7 @@ func (m Model) adjustCols(key string) Model {
 	return m
 }
 
-// scroll moves the row window in response to a navigation key and clamps the new
-// top into range. With a list that fits the screen maxTop is 0, so every key is
-// a no-op.
+// scroll moves the row window in response to a navigation key; arrange keeps it in range.
 func (m Model) scroll(key string) Model {
 	vp := m.scrollMetrics()
 
@@ -123,8 +102,6 @@ func (m Model) scroll(key string) Model {
 	default:
 		// Unreachable: handleViewKey routes only the keys handled above.
 	}
-
-	m.scrollTop = max(min(m.scrollTop, vp.maxTop), 0)
 
 	return m
 }

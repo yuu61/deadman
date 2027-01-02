@@ -19,19 +19,6 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-func updateModel(t *testing.T, m Model, msg tea.Msg) (Model, tea.Cmd) {
-	t.Helper()
-
-	model, cmd := m.Update(msg)
-
-	next, ok := model.(Model)
-	if !ok {
-		t.Fatalf("unexpected model %T", model)
-	}
-
-	return next, cmd
-}
-
 // deliver runs a command of the model to its end outside the model's program, and has
 // Update take its event. The command's own message will not do: it is nil while an
 // eventsReady is under way in the program.
@@ -288,7 +275,7 @@ func TestReloadAppliesOnlyLatestRequest(t *testing.T) {
 
 	late, next := m.handleMonitoring(first)
 
-	m = asModel(t, late)
+	m = late
 	if snapshotAt(t, m, 0).Name != "new" || next != nil {
 		t.Fatal("older completion replaced the latest config")
 	}
@@ -402,20 +389,27 @@ func TestFailedReloadRecomputesTheLayout(t *testing.T) {
 		Columns: map[string]bool{"MIN": false, "MAX": false, "VIA": false},
 	}
 
-	m := sizedModel(t, 21, opts, 320, 12)
+	src := sourceOf(manySpecs(21), opts)
+	m := openModel(t, testService(stubHost{}, src), opts)
+
+	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 320, Height: 12})
 	if vp := m.scrollMetrics(); vp.active || vp.cols != 3 {
 		t.Fatalf("staged viewport %+v, want three columns that fit", vp)
 	}
 
-	m = m.showReload(monitoring.ReloadFailed{Reason: "gone"})
+	src.err = errNoConfig
+
+	m, _ = drive(t, m, reloadMsg{}, tea.KeyPressMsg{Code: 'G', Text: "G"})
 
 	vp := m.scrollMetrics()
-	if want := m.recalcWidths(); !vp.active || m.resW != want.resW {
-		t.Fatalf("after a failed reload viewport=%+v resW=%d, want a scrolling list and %d",
-			vp, m.resW, want.resW)
+	if !vp.active || m.scrollTop == 0 {
+		t.Fatalf("after a failed reload viewport=%+v top=%d, want the end of a scrolling list",
+			vp, m.scrollTop)
 	}
 
-	m, _ = drive(t, m.scroll("G"), reloadMsg{})
+	src.err = nil
+
+	m, _ = drive(t, m, reloadMsg{})
 	if vp = m.scrollMetrics(); vp.active || m.scrollTop != 0 {
 		t.Fatalf("after an applied reload viewport=%+v top=%d, want the whole list",
 			vp, m.scrollTop)

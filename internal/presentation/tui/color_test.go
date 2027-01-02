@@ -148,7 +148,8 @@ func TestBackgroundAskedOnlyWithColor(t *testing.T) {
 		{colorprofile.TrueColor, true},
 	} {
 		t.Run(c.profile.String(), func(t *testing.T) {
-			_, cmd := updateModel(t, Model{}, tea.ColorProfileMsg{Profile: c.profile})
+			m := newModel(t, nil, testOptions{})
+			_, cmd := updateModel(t, m, tea.ColorProfileMsg{Profile: c.profile})
 
 			if asked := cmd != nil && cmd() == tea.RequestBackgroundColor(); asked != c.ask {
 				t.Errorf("asked for the background = %v, want %v", asked, c.ask)
@@ -160,9 +161,10 @@ func TestBackgroundAskedOnlyWithColor(t *testing.T) {
 // TestBackgroundDefaultsToDark checks a terminal that never answers the background query
 // gets the dark variant: the profile alone styles the screen as on a dark background.
 func TestBackgroundDefaultsToDark(t *testing.T) {
-	unanswered, _ := updateModel(t, Model{}, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
-	dark := withColor(t, Model{}, colorprofile.TrueColor, darkBackground)
-	light := withColor(t, Model{}, colorprofile.TrueColor, lightBackground)
+	m := newModel(t, nil, testOptions{})
+	unanswered, _ := updateModel(t, m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	dark := withColor(t, m, colorprofile.TrueColor, darkBackground)
+	light := withColor(t, m, colorprofile.TrueColor, lightBackground)
 
 	draw := func(m Model) string { return m.rttStyle(resultbar.BarBlock, 0).Styled("▁") }
 	if got, want := draw(unanswered), draw(dark); got != want {

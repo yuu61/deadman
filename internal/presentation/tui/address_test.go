@@ -126,7 +126,7 @@ func snapshotAtAddress(t *testing.T, m Model) string {
 	t.Helper()
 
 	if isRejected(m.rows()[0]) {
-		return rowIdentity(m.rows()[0]).addr
+		return m.identityOf(0).addr
 	}
 
 	return snapshotAt(t, m, 0).Addr

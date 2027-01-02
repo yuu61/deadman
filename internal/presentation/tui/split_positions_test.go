@@ -304,7 +304,6 @@ func TestSplitPositionProbeIndicators(t *testing.T) {
 
 func TestSplitPositionsFollowGrowingStatWidths(t *testing.T) {
 	m := newModel(t, positionedSpecs(), testOptions{Cols: 2})
-	m = m.recalcWidths()
 	width := 2*m.minColumnWidth() + colGutterWidth
 	m, _ = drive(t, m, tea.WindowSizeMsg{Width: width, Height: 20})
 

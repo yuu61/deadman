@@ -60,13 +60,12 @@ func (m Model) refreshSections() Model {
 		m.sectionCapacity += max(1, len(section.indices))
 	}
 
-	m = m.refreshSplitGrid()
-
 	return m
 }
 
-// refreshSplitGrid keeps placement off the redraw path. A new grid owns fresh slices;
-// older model values may still read their grid while the next model is being prepared.
+// refreshSplitGrid places the sections again when the columns they fill changed in number;
+// refreshSections drops the grid when the sections themselves did. A new grid owns fresh
+// slices; older model values may still read theirs while the next model is being prepared.
 func (m Model) refreshSplitGrid() Model {
 	cols := m.effectiveCols()
 	if len(m.sections) == 0 || len(m.grid.columns) == cols {
