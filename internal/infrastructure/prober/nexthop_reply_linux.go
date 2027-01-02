@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"syscall"
-	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -50,7 +48,7 @@ func listenReplies(family probe.Family, src net.IP, id int) (replyWaiter, error)
 		return nil, fmt.Errorf("listen for ICMP replies: %w", err)
 	}
 
-	return &kernelReplyWaiter{f: f, rc: rc, fam: fam}, nil
+	return &kernelReplyWaiter{conn: icmpConn{f: f, rc: rc}, fam: fam}, nil
 }
 
 func bindReplySource(fd int, src net.IP) error {
@@ -71,13 +69,12 @@ func bindReplySource(fd int, src net.IP) error {
 // (icmpProbe.awaitReply): the IPv4 header stripped, the peer, id, seq and token matched,
 // and the RTT taken from the kernel's receive timestamp.
 type kernelReplyWaiter struct {
-	f   *os.File
-	rc  syscall.RawConn
-	fam icmpFamily
+	conn icmpConn
+	fam  icmpFamily
 }
 
 func (w *kernelReplyWaiter) close() error {
-	err := w.f.Close()
+	err := w.conn.f.Close()
 	if err != nil {
 		return fmt.Errorf("close the ICMP socket: %w", err)
 	}
@@ -85,20 +82,8 @@ func (w *kernelReplyWaiter) close() error {
 	return nil
 }
 
-func (w *kernelReplyWaiter) wait(
-	ctx context.Context,
-	echo sentEcho,
-	deadline time.Time,
-) (float64, error) {
-	err := w.f.SetReadDeadline(deadline)
-	if err != nil {
-		return 0, fmt.Errorf("set the read deadline: %w", err)
-	}
-
-	stop := interruptOnDone(ctx, w.f.SetReadDeadline)
-	defer stop()
-
+func (w *kernelReplyWaiter) wait(ctx context.Context, echo sentEcho) (float64, error) {
 	pr := icmpProbe{fam: w.fam, privileged: true, id: echo.id, seq: echo.seq, token: echo.token}
 
-	return pr.awaitReply(w.rc, echo.peer, echo.at)
+	return pr.awaitReply(ctx, w.conn, echo.peer, echo.at)
 }

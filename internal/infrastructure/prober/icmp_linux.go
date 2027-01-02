@@ -60,15 +60,16 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 		return probe.UnavailableResult()
 	}
 
-	// The reply wait starts after the lookup, so the lookup's time is not taken from it.
-	// What runs from here to the send (socket setup) takes microseconds.
-	ctx, cancel := startReplyWait(ctx)
-	defer cancel()
-
-	deadline := probeDeadline(ctx)
-	if ctx.Err() != nil || time.Until(deadline) <= 0 {
+	// The caller may have called the probe off during the lookup: no echo is sent for it then.
+	if ctx.Err() != nil {
 		return probe.UnavailableResult()
 	}
+
+	// The reply wait starts after the lookup, so the lookup's time is not taken from it.
+	// What runs from here to the send (socket setup) takes microseconds. It bounds the send
+	// too (a poller wait on a full buffer).
+	ctx, cancel := context.WithTimeout(ctx, icmpTimeout)
+	defer cancel()
 
 	fam := familyOf(ip)
 
@@ -103,24 +104,12 @@ func (p *icmpPinger) Send(ctx context.Context) probe.Result {
 		return probe.UnavailableResult()
 	}
 
-	// One absolute deadline bounds both the send (a poller wait on a full buffer) and the
-	// recv, so neither can park past the probe timeout.
-	err = conn.f.SetDeadline(deadline)
+	tSend, err := sendProbe(ctx, conn, wb, dst)
 	if err != nil {
 		return probe.UnavailableResult()
 	}
 
-	// A ctx cancellation (the session cancels a generation's probes when it is retired)
-	// collapses the deadline, so a parked send or recv returns at once.
-	stopCancel := interruptOnDone(ctx, conn.f.SetDeadline)
-	defer stopCancel()
-
-	tSend, err := sendProbe(conn.rc, wb, conn.egressOOB, dst)
-	if err != nil {
-		return probe.UnavailableResult()
-	}
-
-	return pr.recv(conn.rc, ip, tSend)
+	return pr.recv(ctx, conn, ip, tSend)
 }
 
 // resolve turns the destination into an IP plus an IPv6 zone (scope) index. An address
@@ -254,8 +243,7 @@ func dialICMP(fam icmpFamily, sockType int, source probe.Source, id int) (icmpCo
 }
 
 // openICMPSocket opens a nonblocking ICMP socket for fam, with the given socket type (raw
-// or datagram), enabling the kernel RX timestamp. The recv timeout
-// is armed via the [os.File] read deadline in Send, not here.
+// or datagram), enabling the kernel RX timestamp.
 func openICMPSocket(fam icmpFamily, sockType int) (int, error) {
 	fd, err := unix.Socket(fam.domain, sockType|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, fam.proto)
 	if err != nil {
@@ -302,17 +290,26 @@ func applySource(fd int, source probe.Source, fam icmpFamily) ([]byte, error) {
 }
 
 // sendProbe writes the echo through the runtime poller (no OS thread parked on a full send
-// buffer) and returns the instant of the successful send. The send timestamp is taken
-// inside the callback, right before the syscall, so a rare writability wait is excluded.
-func sendProbe(rc syscall.RawConn, wb, oob []byte, dst unix.Sockaddr) (time.Time, error) {
+// buffer) until ctx ends, and returns the instant of the successful send. The send timestamp
+// is taken inside the callback, right before the syscall, so a rare writability wait is
+// excluded.
+func sendProbe(
+	ctx context.Context,
+	conn icmpConn,
+	wb []byte,
+	dst unix.Sockaddr,
+) (time.Time, error) {
+	stop := interruptOnDone(ctx, conn.f)
+	defer stop()
+
 	var (
 		tSend time.Time
 		serr  error
 	)
 
-	werr := rc.Write(func(fd uintptr) bool {
+	werr := conn.rc.Write(func(fd uintptr) bool {
 		tSend = time.Now()
-		serr = unix.Sendmsg(int(fd), wb, oob, dst, 0)
+		serr = unix.Sendmsg(int(fd), wb, conn.egressOOB, dst, 0)
 
 		return !retryableSend(serr)
 	})
@@ -355,8 +352,13 @@ func (pr icmpProbe) build() ([]byte, error) {
 }
 
 // recv waits for this probe's echo reply.
-func (pr icmpProbe) recv(rc syscall.RawConn, peer net.IP, tSend time.Time) probe.Result {
-	rtt, err := pr.awaitReply(rc, peer, tSend)
+func (pr icmpProbe) recv(
+	ctx context.Context,
+	conn icmpConn,
+	peer net.IP,
+	tSend time.Time,
+) probe.Result {
+	rtt, err := pr.awaitReply(ctx, conn, peer, tSend)
 	if err != nil {
 		return unansweredResult(err)
 	}
@@ -366,11 +368,19 @@ func (pr icmpProbe) recv(rc syscall.RawConn, peer net.IP, tSend time.Time) probe
 
 // awaitReply reads through the runtime poller until this probe's echo reply arrives, and
 // returns its RTT in milliseconds, skipping foreign ICMP (raw fan-out). It returns the
-// error that ended the wait instead: [os.ErrDeadlineExceeded] once the [os.File] read deadline
-// passed. A parked read holds no OS thread, and the absolute deadline bounds the loop even
-// under continuous ICMP. The forced (nexthop) probe waits for its reply here too, so both
-// measure an RTT the same way.
-func (pr icmpProbe) awaitReply(rc syscall.RawConn, peer net.IP, tSend time.Time) (float64, error) {
+// error that ended the wait instead: [os.ErrDeadlineExceeded] once ctx ends. A parked read
+// holds no OS thread, and every read after ctx's end fails, which bounds the loop even under
+// continuous ICMP. The forced (nexthop) probe waits for its reply here too, so both measure
+// an RTT the same way.
+func (pr icmpProbe) awaitReply(
+	ctx context.Context,
+	conn icmpConn,
+	peer net.IP,
+	tSend time.Time,
+) (float64, error) {
+	stop := interruptOnDone(ctx, conn.f)
+	defer stop()
+
 	buf := make([]byte, echoReceiveSize(len(pr.token)))
 	oob := make([]byte, controlBufSize)
 
@@ -381,7 +391,7 @@ func (pr icmpProbe) awaitReply(rc syscall.RawConn, peer net.IP, tSend time.Time)
 			rerr       error
 		)
 
-		readErr := rc.Read(func(fd uintptr) bool {
+		readErr := conn.rc.Read(func(fd uintptr) bool {
 			bufn, oobn, _, from, rerr = unix.Recvmsg(int(fd), buf, oob, 0)
 
 			return !retryable(rerr)
@@ -389,7 +399,7 @@ func (pr icmpProbe) awaitReply(rc syscall.RawConn, peer net.IP, tSend time.Time)
 
 		recvUser := time.Now()
 
-		if readErr == nil && pr.skipNonMTUError(rc, peer, rerr) {
+		if readErr == nil && pr.skipNonMTUError(conn.rc, peer, rerr) {
 			continue
 		}
 
@@ -419,8 +429,8 @@ func retryable(err error) bool {
 }
 
 // retryableSend extends retryable with ENOBUFS — transient output-queue congestion (a full
-// qdisc/txqueue), which says nothing about the target. Bounded by the write deadline, so
-// sustained congestion ends as an echo that was never sent.
+// qdisc/txqueue), which says nothing about the target. Bounded by ctx, whose end interrupts
+// the write (interruptOnDone), so sustained congestion ends as an echo that was never sent.
 func retryableSend(err error) bool {
 	return retryable(err) || errors.Is(err, unix.ENOBUFS)
 }

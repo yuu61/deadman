@@ -10,13 +10,19 @@ import (
 // still flags a `_ =` or a blank result written by accident.
 func discard(error) {}
 
-// interruptOnDone moves a connection's deadline to now when ctx ends, so a read or write
-// parked past the old deadline returns at once. set is the connection's SetDeadline,
-// SetReadDeadline or SetWriteDeadline; the returned stop cancels the interruption once
-// the caller is done with the connection.
+// deadliner is a connection, or a socket's file, whose reads and writes a deadline ends.
+type deadliner interface{ SetDeadline(t time.Time) error }
+
+// interruptOnDone ends the reads and writes of conn when ctx does: one that is parked, or
+// that comes later, fails with a timeout. The returned stop cancels the interruption once
+// the wait is over.
 //
-// set's error is dropped: it fails only on a connection that is already closed, where the
-// parked call has returned with its own error anyway.
-func interruptOnDone(ctx context.Context, set func(time.Time) error) func() bool {
-	return context.AfterFunc(ctx, func() { discard(set(time.Now())) })
+// It is the only way a connection here gets a deadline, and a function that waits on one
+// calls it itself. ctx's deadline copied to the socket as well would be a second clock for
+// the same wait: whoever saw one run out before the other would have to guess which it was.
+//
+// SetDeadline's error is dropped: it fails only on a connection that is already closed, where
+// the parked call has returned with its own error anyway.
+func interruptOnDone(ctx context.Context, conn deadliner) func() bool {
+	return context.AfterFunc(ctx, func() { discard(conn.SetDeadline(time.Now())) })
 }

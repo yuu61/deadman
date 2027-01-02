@@ -120,8 +120,9 @@ func (p *icmpPinger) sendNativeEcho(ctx context.Context) probe.Result {
 		return probe.UnavailableResult()
 	}
 
-	// The reply wait starts after the lookup, so the lookup's time is not taken from it.
-	ctx, cancel := startReplyWait(ctx)
+	// The reply wait starts after the lookup, so the lookup's time is not taken from it. It
+	// bounds the send too.
+	ctx, cancel := context.WithTimeout(ctx, icmpTimeout)
 	defer cancel()
 
 	conn, err := p.listenNativeEcho(dest)
@@ -129,14 +130,6 @@ func (p *icmpPinger) sendNativeEcho(ctx context.Context) probe.Result {
 		return probe.UnavailableResult()
 	}
 	defer conn.Close()
-
-	err = conn.SetDeadline(probeDeadline(ctx))
-	if err != nil {
-		return probe.UnavailableResult()
-	}
-
-	stop := interruptOnDone(ctx, conn.SetDeadline)
-	defer stop()
 
 	kind := echoKindOf(dest.IP)
 	id, payload := nextProbeID(), echoPayload(p.echo.Size.Bytes())
@@ -159,7 +152,7 @@ func (p *icmpPinger) sendNativeEcho(ctx context.Context) probe.Result {
 		return probe.UnavailableResult()
 	}
 
-	return p.receiveNativeEcho(conn, peer.IP, id, payload, start, kind)
+	return p.receiveNativeEcho(ctx, conn, peer.IP, id, payload, start, kind)
 }
 
 // resolveNativeEcho resolves a name within the caller's lifetime and its own resolveTimeout,
@@ -221,6 +214,9 @@ func writeNativeEcho(
 	data []byte,
 	target net.Addr,
 ) (time.Time, error) {
+	stop := interruptOnDone(ctx, conn)
+	defer stop()
+
 	for {
 		start := time.Now()
 
@@ -250,11 +246,12 @@ func (p *icmpPinger) nativeEchoPeer(dest *net.IPAddr) net.IPAddr {
 	return peer
 }
 
-// receiveNativeEcho waits for the probe's own reply. A raw socket also receives other rows'
+// receiveNativeEcho waits for the probe's own reply until ctx ends. A raw socket also receives other rows'
 // replies; Windows reports one that does not fit the buffer as an error where the other
 // OSes truncate it. The buffer always holds the probe's own reply (echoReceiveSize), so
 // that error is skipped as every foreign reply is.
 func (p *icmpPinger) receiveNativeEcho(
+	ctx context.Context,
 	conn net.PacketConn,
 	peer net.IP,
 	id int,
@@ -262,6 +259,9 @@ func (p *icmpPinger) receiveNativeEcho(
 	start time.Time,
 	kind echoKind,
 ) probe.Result {
+	stop := interruptOnDone(ctx, conn)
+	defer stop()
+
 	buffer := make([]byte, echoReceiveSize(len(payload)))
 	for {
 		n, from, err := conn.ReadFrom(buffer)

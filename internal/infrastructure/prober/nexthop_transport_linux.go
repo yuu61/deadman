@@ -153,10 +153,6 @@ func resolveNeighbor(
 	ctx, cancel := context.WithTimeout(ctx, neighborResolveTimeout)
 	defer cancel()
 
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-
 	mac, state, err := lookup(ctx)
 	if err != nil || state.confirmed() {
 		return mac, err
@@ -190,7 +186,6 @@ func pollNeighbor(
 		}
 
 		nextMAC, nextState, err := lookup(ctx)
-		awaitExpiry(ctx, err)
 
 		if ctx.Err() != nil {
 			if mac != nil {
@@ -213,15 +208,6 @@ func pollNeighbor(
 	}
 }
 
-// awaitExpiry waits for ctx to end when err is a timeout and ctx's deadline has passed, and
-// returns at once otherwise. A socket given the same deadline can time out before the
-// context's own timer fires.
-func awaitExpiry(ctx context.Context, err error) {
-	if deadline, ok := ctx.Deadline(); ok && isTimeout(err) && !time.Now().Before(deadline) {
-		<-ctx.Done()
-	}
-}
-
 // kickNeighbor nudges the kernel to resolve gw by writing a datagram toward it, so
 // the neighbor entry (ARP for IPv4, NDP for IPv6) lands in the cache. The socket is
 // bound to iface (SO_BINDTODEVICE) so the entry lands on the intended egress device —
@@ -240,7 +226,6 @@ func kickNeighbor(ctx context.Context, iface *net.Interface, gw net.IP) error {
 	}
 
 	dialer := net.Dialer{
-		Timeout: neighborPollInterval,
 		Control: func(_, _ string, c syscall.RawConn) error {
 			var serr error
 
@@ -270,14 +255,7 @@ func kickNeighbor(ctx context.Context, iface *net.Interface, gw net.IP) error {
 	}
 	defer func() { _ = c.Close() }()
 
-	deadline, _ := ctx.Deadline()
-
-	err = c.SetWriteDeadline(deadline)
-	if err != nil {
-		return fmt.Errorf("ask for the neighbor: %w", err)
-	}
-
-	stop := interruptOnDone(ctx, c.SetWriteDeadline)
+	stop := interruptOnDone(ctx, c)
 	defer stop()
 
 	// Only the side effect matters: the write makes the kernel resolve the neighbor.

@@ -381,42 +381,38 @@ func TestResolveNeighborUsesAConfirmedEntry(t *testing.T) {
 	}
 }
 
-// The neighbor socket runs out at the same instant as the context, and either timer can
-// win. Once the gateway was asked, a poll cut off by it is the gateway's silence whichever
-// did, not a lookup error.
-func TestResolveNeighborLookupTimeoutIsNotAnError(t *testing.T) {
-	for range 200 {
-		synctest.Test(t, func(t *testing.T) {
-			kicked, polled := false, false
+// Once the gateway was asked, a poll that the time cuts off is the gateway's silence, not a
+// lookup error.
+func TestResolveNeighborLookupCutOffIsNotAnError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		kicked, polled := false, false
 
-			_, err := resolveNeighbor(t.Context(),
-				func(ctx context.Context) (net.HardwareAddr, nudState, error) {
-					if !kicked {
-						return nil, unix.NUD_NONE, nil
-					}
+		_, err := resolveNeighbor(t.Context(),
+			func(ctx context.Context) (net.HardwareAddr, nudState, error) {
+				if !kicked {
+					return nil, unix.NUD_NONE, nil
+				}
 
-					if !polled {
-						polled = true
+				if !polled {
+					polled = true
 
-						return nil, unix.NUD_INCOMPLETE, nil
-					}
+					return nil, unix.NUD_INCOMPLETE, nil
+				}
 
-					deadline, _ := ctx.Deadline()
-					<-time.After(time.Until(deadline))
+				<-ctx.Done()
 
-					return nil, unix.NUD_NONE, os.ErrDeadlineExceeded
-				},
-				func(context.Context) error {
-					kicked = true
+				return nil, unix.NUD_NONE, os.ErrDeadlineExceeded
+			},
+			func(context.Context) error {
+				kicked = true
 
-					return nil
-				},
-			)
-			if !errors.Is(err, errGatewayUnresolved) {
-				t.Fatalf("silent gateway: error=%v, want unresolved", err)
-			}
-		})
-	}
+				return nil
+			},
+		)
+		if !errors.Is(err, errGatewayUnresolved) {
+			t.Fatalf("silent gateway: error=%v, want unresolved", err)
+		}
+	})
 }
 
 // A lookup that fails says nothing about the gateway, so it is never the silence that

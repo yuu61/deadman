@@ -3,6 +3,7 @@
 package prober
 
 import (
+	"context"
 	"encoding/binary"
 	"net"
 	"testing"
@@ -67,10 +68,8 @@ func TestICMPQueuedErrors(t *testing.T) {
 				timeout = 50 * time.Millisecond
 			}
 
-			err = conn.f.SetDeadline(time.Now().Add(timeout))
-			if err != nil {
-				t.Fatal(err)
-			}
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
+			defer cancel()
 
 			var config net.ListenConfig
 
@@ -101,7 +100,7 @@ func TestICMPQueuedErrors(t *testing.T) {
 				})
 			}
 
-			if result := pr.recv(conn.rc, peer, start); result.Code != tc.want {
+			if result := pr.recv(ctx, conn, peer, start); result.Code != tc.want {
 				t.Fatalf("result = %+v, want %v", result, tc.want)
 			}
 		})
