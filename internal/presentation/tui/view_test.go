@@ -35,12 +35,12 @@ func drive(t *testing.T, m Model, msgs ...tea.Msg) (Model, string) {
 		case until:
 			m = prog.pump(t, m, msg)
 		default:
-			next, cmd := m.Update(msg)
+			next, cmd := updateModel(t, m, msg)
 			if _, reload := msg.(reloadMsg); reload {
-				next, cmd = deliver(t, asModel(t, next), cmd)
+				next, cmd = deliver(t, next, cmd)
 			}
 
-			m = asModel(t, next)
+			m = next
 
 			prog.run(cmd)
 		}

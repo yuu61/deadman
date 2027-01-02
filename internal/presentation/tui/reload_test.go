@@ -19,19 +19,6 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-func updateModel(t *testing.T, m Model, msg tea.Msg) (Model, tea.Cmd) {
-	t.Helper()
-
-	model, cmd := m.Update(msg)
-
-	next, ok := model.(Model)
-	if !ok {
-		t.Fatalf("unexpected model %T", model)
-	}
-
-	return next, cmd
-}
-
 // deliver runs a command of the model to its end outside the model's program, and has
 // Update take its event. The command's own message will not do: it is nil while an
 // eventsReady is under way in the program.

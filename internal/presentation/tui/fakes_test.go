@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -259,8 +260,8 @@ func (p *program) pump(t *testing.T, m Model, done func(Model) bool) Model {
 					p.run(cmd)
 				}
 			default:
-				next, cmd := m.Update(msg)
-				m = asModel(t, next)
+				next, cmd := updateModel(t, m, msg)
+				m = next
 
 				p.run(cmd)
 			}
@@ -320,6 +321,19 @@ func (p *program) answer(t *testing.T, m Model, a answer) Model {
 // resultHistoryCap is how many results a row's history keeps (monitor's historyCap).
 const resultHistoryCap = 256
 
+// updateModel is m.Update for the tests: it also checks that the layout the model keeps is
+// the one its inputs make (see checkArranged).
+func updateModel(t *testing.T, m Model, msg tea.Msg) (Model, tea.Cmd) {
+	t.Helper()
+
+	updated, cmd := m.Update(msg)
+	next := asModel(t, updated)
+
+	checkArranged(t, next, msg)
+
+	return next, cmd
+}
+
 // asModel is next as a Model, failing the test otherwise.
 func asModel(t *testing.T, next tea.Model) Model {
 	t.Helper()
@@ -330,6 +344,20 @@ func asModel(t *testing.T, next tea.Model) Model {
 	}
 
 	return m
+}
+
+// checkArranged fails if the layout m keeps after msg differs from one rebuilt from the
+// same inputs: msg changed one of them without the layout following it.
+func checkArranged(t *testing.T, m Model, msg tea.Msg) {
+	t.Helper()
+
+	if m.width <= 0 {
+		return
+	}
+
+	if want := m.refreshSections().recalcWidths().clampScroll(); !reflect.DeepEqual(m.layout, want.layout) {
+		t.Errorf("after %T the layout is stale:\n got %+v\nwant %+v", msg, m.layout, want.layout)
+	}
 }
 
 // idleModel opens a session on svc as cmd/deadman does and builds the model over it, for a
