@@ -13,16 +13,6 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-func newTestRouterOS(endpoint string) *routerOSPinger {
-	return &routerOSPinger{
-		url:    endpoint,
-		user:   "u",
-		pass:   "p",
-		client: &http.Client{},
-		addr:   "1.2.3.4",
-	}
-}
-
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
@@ -64,9 +54,9 @@ func newRouterOSFromParams(t *testing.T, r probe.RouterOS) *routerOSPinger {
 	return ros
 }
 
-// The REST URL names the relay's host, an IPv6 address in brackets with a zone's '%'
-// escaped, or [url.Parse] rejects it ("invalid port") and every probe fails; and its port
-// only when that is not the scheme's default.
+// The REST URL names the relay's host, an IPv6 address in brackets, or [url.Parse] rejects it
+// ("invalid port") and every probe fails; and its port only when that is not the scheme's
+// default. A zone is left out (see TestRouterOSDialsTheRelaysZone).
 func TestRouterOSURLBracketsIPv6(t *testing.T) {
 	cases := []struct {
 		relay probe.RouterOS
@@ -79,8 +69,7 @@ func TestRouterOSURLBracketsIPv6(t *testing.T) {
 			probe.RouterOS{Host: "ros.example", Port: probe.PortNumber(443)},
 			"https://ros.example/rest/ping",
 		},
-		{probe.RouterOS{Host: "fe80::1%ether1"}, "https://[fe80::1%25ether1]/rest/ping"},
-		{probe.RouterOS{Host: "fe80::1%Ethernet 2"}, "https://[fe80::1%25Ethernet%202]/rest/ping"},
+		{probe.RouterOS{Host: "fe80::1%ether1"}, "https://[fe80::1]/rest/ping"},
 		{probe.RouterOS{Host: "::ffff:192.0.2.1"}, "https://192.0.2.1/rest/ping"},
 		{
 			probe.RouterOS{Host: "2001:0db8::1", Port: probe.PortNumber(80)},
@@ -88,7 +77,7 @@ func TestRouterOSURLBracketsIPv6(t *testing.T) {
 		},
 		{
 			probe.RouterOS{Host: "fe80::1%ether1", Port: probe.PortNumber(8080)},
-			"https://[fe80::1%25ether1]:8080/rest/ping",
+			"https://[fe80::1]:8080/rest/ping",
 		},
 	}
 	for _, c := range cases {
@@ -100,6 +89,72 @@ func TestRouterOSURLBracketsIPv6(t *testing.T) {
 		_, err := url.Parse(p.url)
 		if err != nil {
 			t.Errorf("relay %+v: url %q does not parse: %v", c.relay, p.url, err)
+		}
+	}
+}
+
+// refuseDials makes every connection p opens fail as refused before anything is sent, and
+// returns where it records the address the last one was for.
+func refuseDials(p *routerOSPinger) *string {
+	var dialed string
+
+	p.dialer.Control = func(_, address string, _ syscall.RawConn) error {
+		dialed = address
+
+		return syscall.ECONNREFUSED
+	}
+
+	return &dialed
+}
+
+// A probe connects through the interface the relay's zone names, whatever it is called:
+// Linux and Windows both allow names that a URL or the text of an address cannot hold.
+func TestRouterOSDialsTheRelaysZone(t *testing.T) {
+	for _, zone := range []string{
+		"ether1", "Ethernet 2", "イーサネット", "a#b", "a/b", "a?b", "a%b", "a[b", "a]b", "a]:1",
+	} {
+		relay := "fe80::1%" + zone
+		p := newRouterOSFromParams(t, probe.RouterOS{Host: relay})
+		dialed := refuseDials(p)
+
+		p.Send(t.Context())
+
+		if want := "[" + relay + "]:443"; *dialed != want {
+			t.Errorf("zone %q: a probe dialed %q, want %q", zone, *dialed, want)
+		}
+	}
+}
+
+// A redirect is followed to where it points: the relay's zone goes with the relay's address
+// only, on whatever port.
+func TestRouterOSRedirectKeepsTheZoneOfTheRelay(t *testing.T) {
+	for location, want := range map[string]string{
+		"https://[fe80::1]:8443/rest/ping": "[fe80::1%a#b]:8443",
+		"https://[2001:db8::1]/rest/ping":  "[2001:db8::1]:443",
+		"https://192.0.2.1/rest/ping":      "192.0.2.1:443",
+	} {
+		p := newRouterOSFromParams(t, probe.RouterOS{Host: "fe80::1%a#b"})
+		dialed := refuseDials(p)
+		transport, redirected := p.client.Transport, false
+		p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if redirected {
+				return transport.RoundTrip(r)
+			}
+
+			redirected = true
+
+			return &http.Response{
+				StatusCode: http.StatusTemporaryRedirect,
+				Header:     http.Header{"Location": {location}},
+				Body:       http.NoBody,
+				Request:    r,
+			}, nil
+		})
+
+		p.Send(t.Context())
+
+		if *dialed != want {
+			t.Errorf("redirected to %s: a probe dialed %q, want %q", location, *dialed, want)
 		}
 	}
 }
@@ -188,7 +243,7 @@ func TestRouterOSSend(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			p := newTestRouterOS("http://router.example/rest/ping")
+			p := newRouterOSFromParams(t, probe.RouterOS{})
 			p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				w := httptest.NewRecorder()
 				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -267,7 +322,7 @@ func TestRouterOSUnreachableIsTheRelays(t *testing.T) {
 		{"refused", syscall.ECONNREFUSED, probe.RelayFailed},
 		{"timeout", context.DeadlineExceeded, probe.RelayTimeout},
 	} {
-		p := newTestRouterOS("http://router.example/rest/ping")
+		p := newRouterOSFromParams(t, probe.RouterOS{})
 		p.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 			return nil, c.err
 		})
