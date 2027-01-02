@@ -1,7 +1,9 @@
 package prober
 
 import (
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -30,6 +32,8 @@ func addPlanSeeds(f *testing.F) {
 		{"192.0.2.1", "jump", "ns\x00bad", "user\x00bad", "key\x00bad"},
 		{"fe80::1%eth\x00bad", "fe80::2%eth\x00bad", "ns", "eth0", "key"},
 		{"192.0.2.33", "198.51.100.1", "MGMT", "ge-0/0/0.0", "ops"},
+		{"192.0.2.1", "fe80::1%イーサネット", "ns", "u", "p"},
+		{"192.0.2.1", "fe80::1%a#b[c]", "ns", "u", "p"},
 	} {
 		f.Add(seed[0], seed[1], seed[2], seed[3], seed[4])
 	}
@@ -111,8 +115,7 @@ func buildableSpecs(addr, relay, name, value, secret string) []probe.Spec {
 
 // A plan Compile accepts builds, and what its adapter built can be sent every round: no
 // argv value holds a NUL, which no exec can pass, or is an operand the command would read
-// as an option, and the RouterOS URL is one a request can be made of, naming the compiled
-// host and port.
+// as an option, and the RouterOS request goes to the compiled host, zone and port.
 func FuzzCompiledPlansBuild(f *testing.F) {
 	addPlanSeeds(f)
 
@@ -155,7 +158,7 @@ func checkSendable(t *testing.T, plan probe.Plan, p probe.Pinger) {
 			t.Fatalf("tcp destination %v differs from plan %v", built.dest, plan.Destination())
 		}
 	case *routerOSPinger:
-		checkRouterOSURL(t, plan, built.url)
+		checkRouterOSRequest(t, plan, built)
 	default:
 		t.Fatalf("%s built %T", plan.Method(), p)
 	}
@@ -217,7 +220,10 @@ func checkArgv(t *testing.T, plan probe.Plan, built *subprocessPinger) {
 	}
 }
 
-func checkRouterOSURL(t *testing.T, plan probe.Plan, url string) {
+// checkRouterOSRequest checks that a probe's request can be made and where it goes: the host
+// its URL names, and the address it connects to, which has the zone. It does not resolve a
+// host name.
+func checkRouterOSRequest(t *testing.T, plan probe.Plan, built *routerOSPinger) {
 	t.Helper()
 
 	r, ok := plan.Params().(probe.RouterOS)
@@ -225,9 +231,9 @@ func checkRouterOSURL(t *testing.T, plan probe.Plan, url string) {
 		t.Fatalf("routeros pinger built from %T", plan.Params())
 	}
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, built.url, http.NoBody)
 	if err != nil {
-		t.Fatalf("relay %q: no request can be made of %q: %v", r.Host, url, err)
+		t.Fatalf("relay %q: no request can be made of %q: %v", r.Host, built.url, err)
 	}
 
 	wantPort := r.Port.String()
@@ -235,8 +241,22 @@ func checkRouterOSURL(t *testing.T, plan probe.Plan, url string) {
 		wantPort = ""
 	}
 
-	if req.URL.Hostname() != r.Host || req.URL.Port() != wantPort {
-		t.Fatalf("relay %q port %s: URL %q names %q port %q", r.Host, r.Port, url,
+	host, _, _ := strings.Cut(r.Host, "%")
+	if req.URL.Hostname() != host || req.URL.Port() != wantPort {
+		t.Fatalf("relay %q port %s: URL %q names %q port %q", r.Host, r.Port, built.url,
 			req.URL.Hostname(), req.URL.Port())
+	}
+
+	_, err = netip.ParseAddr(r.Host)
+	if err != nil {
+		return
+	}
+
+	dialed := refuseDials(built)
+
+	built.Send(t.Context())
+
+	if want := net.JoinHostPort(r.Host, r.Port.String()); *dialed != want {
+		t.Fatalf("relay %q port %s: a probe dialed %q, want %q", r.Host, r.Port, *dialed, want)
 	}
 }

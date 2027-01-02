@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -29,10 +30,13 @@ import (
 // reports the relay's failure (t when it did not answer in time, s otherwise), as the
 // ssh and snmp relays do.
 type routerOSPinger struct {
-	url    string
+	url    string // names the relay without its zone, which dial adds.
+	relay  string // the relay's host without its zone, as url names it.
+	zone   string // the interface of this host the relay is on, if its address says so.
 	user   string
 	pass   string
 	client *http.Client
+	dialer net.Dialer
 	addr   string
 }
 
@@ -59,9 +63,22 @@ type routerOSResp struct {
 }
 
 func newRouterOSPinger(dest probe.Destination, r probe.RouterOS) (probe.Pinger, error) {
+	// A zone means something to this host alone, and a URL has no syntax for one: RFC 9844
+	// withdrew RFC 6874's, which net/url reads back only for some interface names.
+	relay, zone, _ := strings.Cut(r.Host, "%")
+
 	// The router originates the probe. Compile has resolved the scheme and verification.
-	client := &http.Client{
+	p := &routerOSPinger{
+		url:   (&url.URL{Scheme: r.Scheme, Host: routerOSAuthority(relay, r), Path: "/rest/ping"}).String(),
+		relay: relay,
+		zone:  zone,
+		user:  r.Username,
+		pass:  r.Password,
+		addr:  dest.String(),
+	}
+	p.client = &http.Client{
 		Transport: &http.Transport{
+			DialContext: p.dial,
 			// #nosec G402 -- self-signed certs are common on network gear; TLS
 			// verification is opt-out via the per-target "verify" config key.
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: r.Verify != probe.VerifyEnabled},
@@ -69,21 +86,14 @@ func newRouterOSPinger(dest probe.Destination, r probe.RouterOS) (probe.Pinger, 
 		},
 	}
 
-	return &routerOSPinger{
-		url:    (&url.URL{Scheme: r.Scheme, Host: routerOSAuthority(r), Path: "/rest/ping"}).String(),
-		user:   r.Username,
-		pass:   r.Password,
-		client: client,
-		addr:   dest.String(),
-	}, nil
+	return p, nil
 }
 
 // routerOSAuthority is the URL authority of the router's API: its host, an IPv6 address
-// in brackets with an unescaped zone for [url.URL] to encode (RFC 6874).
-// The port is included unless it is the scheme's default.
-func routerOSAuthority(r probe.RouterOS) string {
+// in brackets, and its port unless that is the scheme's default.
+func routerOSAuthority(host string, r probe.RouterOS) string {
 	port := r.Port.String()
-	authority := net.JoinHostPort(r.Host, port)
+	authority := net.JoinHostPort(host, port)
 
 	if r.HasDefaultPort() {
 		return strings.TrimSuffix(authority, ":"+port)
@@ -136,6 +146,25 @@ func (p *routerOSPinger) Send(ctx context.Context) probe.Result {
 	}
 
 	return routerOSResult(arr[0])
+}
+
+// dial connects to addr, an IP address or a host name with its port. The relay's own address
+// gets its zone back, in a typed address: the text form of one cannot hold every interface
+// name either. Anything else is where the router redirected to.
+func (p *routerOSPinger) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	to, err := netip.ParseAddrPort(addr)
+	if err != nil || to.Addr().String() != p.relay {
+		return p.dialer.DialContext(ctx, network, addr)
+	}
+
+	relay := netip.AddrPortFrom(to.Addr().WithZone(p.zone), to.Port())
+
+	conn, err := p.dialer.DialTCP(ctx, network, netip.AddrPort{}, relay)
+	if err != nil {
+		return nil, err
+	}
+
+	return conn, nil
 }
 
 // routerOSUnanswered classifies a request the router did not answer: t when it ran out
