@@ -58,6 +58,7 @@ sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"       # または非特�
 | --- | --- |
 | `-s`, `--scale N` | RESULT バーの 1 段あたりの幅（ms、既定 1、小数可） |
 | `-a`, `--async-mode` | 全対象へ同時にプローブを送る（既定では 1 行ずつ順に送る） |
+| `-i`, `--interval SEC` | 巡回の間隔（秒、既定 1、0.1〜3600、小数可）。[監視の進み方](docs/display.md#監視の進み方)を参照 |
 | `-b`, `--blink-arrow` | async モードで送信中の矢印を点滅させる |
 | `-l`, `--logging DIR` | 結果を DIR 配下に行ごとのファイルで記録する（[ログ](docs/logging.md)） |
 | `-c`, `--split N` | 一覧を N 列の段組みで表示する（既定 1） |

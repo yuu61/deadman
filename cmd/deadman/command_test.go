@@ -182,6 +182,43 @@ func TestCommandFlushesLogsOnSuccessAndUIError(t *testing.T) {
 	}
 }
 
+// The pace on the command line is the one the monitoring runs at.
+func TestCommandMonitorsAtTheGivenPace(t *testing.T) {
+	var waited []time.Duration
+
+	service := func(configPath, logDir string) (*monitoring.Service, *logfile.LogWriter) {
+		ports, writer := newPorts(configPath, logDir)
+		ports.Wait = func(_ context.Context, d time.Duration) bool {
+			waited = append(waited, d)
+
+			return true
+		}
+
+		return monitoring.NewService(ports), writer
+	}
+
+	// A round of no targets is only its wait.
+	path := writeConfig(t, "")
+
+	code, output := captureCommandError(t, func() int {
+		return execute([]string{"-i", "7", path}, service, func(m tui.Model) error {
+			defer m.Close()
+
+			m, cmd := commandUpdate(t, m, startMonitoring(t, m)())
+			commandUpdate(t, m, cmd())
+
+			return nil
+		})
+	})
+	if code != 0 || output != "" {
+		t.Fatalf("command exit=%d, output=%q", code, output)
+	}
+
+	if want := []time.Duration{0, 7 * time.Second}; !slices.Equal(waited, want) {
+		t.Errorf("waited %v, want %v", waited, want)
+	}
+}
+
 func TestCommandWithoutLoggingExitsNormally(t *testing.T) {
 	code, output := captureCommandError(t, func() int {
 		return execute([]string{writeConfig(t, "")}, newService, func(m tui.Model) error {
@@ -263,17 +300,24 @@ func instantCommandService(configPath, logDir string) (*monitoring.Service, *log
 func queueCommandReadings(t *testing.T, m tui.Model, count int) {
 	t.Helper()
 
+	cmd := startMonitoring(t, m)
+	for range count {
+		m, cmd = commandUpdate(t, m, cmd()) // Start the round.
+		m, cmd = commandUpdate(t, m, cmd()) // Apply its probe result.
+	}
+}
+
+// startMonitoring is the command of Init that starts the monitoring; the other is the
+// header's clock.
+func startMonitoring(t *testing.T, m tui.Model) tea.Cmd {
+	t.Helper()
+
 	started, ok := m.Init()().(tea.BatchMsg)
 	if !ok {
 		t.Fatal("Init does not start several commands")
 	}
 
-	cmd := started[0] // the monitoring; the other is the header's clock.
-
-	for range count {
-		m, cmd = commandUpdate(t, m, cmd()) // Start the round.
-		m, cmd = commandUpdate(t, m, cmd()) // Apply its probe result.
-	}
+	return started[0]
 }
 
 func commandUpdate(t *testing.T, m tui.Model, msg tea.Msg) (tui.Model, tea.Cmd) {
@@ -354,7 +398,9 @@ func TestRunStopsMonitoringOnQuitAndProgramError(t *testing.T) {
 			ports, _ := newPorts(writeConfig(t, "local 127.0.0.1 probe=tcp port=53\n"), "")
 			ports.NewPinger = func(probe.Plan, string) (probe.Pinger, error) { return pinger, nil }
 
-			session, loaded, err := monitoring.NewService(ports).Open(t.Context(), true)
+			session, loaded, err := monitoring.NewService(ports).Open(t.Context(), monitoring.Pace{
+				Async: true, Interval: monitoring.DefaultInterval,
+			})
 			if err != nil {
 				t.Fatal(err)
 			}

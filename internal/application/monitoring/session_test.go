@@ -230,7 +230,7 @@ func TestSessionParentCancellationStopsReplacement(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	svc := NewService(Ports{NewPinger: fakePingers(nil), LoadConfig: source().load, Host: capable})
 
-	s, _, err := svc.Open(ctx, true)
+	s, _, err := svc.Open(ctx, Pace{Async: true, Interval: DefaultInterval})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,8 +396,8 @@ func TestSessionWaitsThroughPort(t *testing.T) {
 		t.Fatalf("waited %v before the first round and probe, want no delay", waited)
 	}
 
-	if event, ok := next(); !ok || waited[2] != roundInterval {
-		t.Fatalf("next round %T after %v, want it after %v", event, waited[2:], roundInterval)
+	if event, ok := next(); !ok || waited[2] != DefaultInterval {
+		t.Fatalf("next round %T after %v, want it after %v", event, waited[2:], DefaultInterval)
 	}
 
 	// A wait that reports the full delay after its generation ended still emits nothing.
@@ -409,8 +409,16 @@ func TestSessionWaitsThroughPort(t *testing.T) {
 	}
 }
 
-// pacedSession opens a session over lines whose waits are recorded instead of slept.
+// pacedSession opens a session over lines, at the default interval, whose waits are recorded
+// instead of slept.
 func pacedSession(t *testing.T, async bool, lines ...config.Line) (*Session, *[]time.Duration) {
+	t.Helper()
+
+	return sessionAt(t, Pace{Async: async, Interval: DefaultInterval}, lines...)
+}
+
+// sessionAt is a pacedSession at any pace.
+func sessionAt(t *testing.T, pace Pace, lines ...config.Line) (*Session, *[]time.Duration) {
 	t.Helper()
 
 	waited := &[]time.Duration{}
@@ -424,7 +432,13 @@ func pacedSession(t *testing.T, async bool, lines ...config.Line) (*Session, *[]
 			return true
 		},
 	})
-	s, _ := openSession(t, svc, async)
+
+	s, _, err := svc.Open(t.Context(), pace)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(s.Close)
 
 	return s, waited
 }
@@ -568,6 +582,48 @@ func TestSessionWaitsBetweenEmptyRounds(t *testing.T) {
 	}
 }
 
+// The interval given sets every wait between two rounds: of a sequential round from its end, of
+// a parallel one from its start, and of a table with nothing to probe. The step between the
+// rows of a sequential round stays as it is.
+func TestSessionWaitsTheGivenInterval(t *testing.T) {
+	const took = 300 * time.Millisecond // the time the round's last probe takes.
+
+	rows := []config.Line{
+		config.Target{Name: "a", Addr: "192.0.2.1", Params: probe.Direct{}},
+		config.Target{Name: "b", Addr: "192.0.2.2", Params: probe.Direct{}},
+	}
+
+	for name, c := range map[string]struct {
+		pace  Pace
+		lines []config.Line
+		want  []time.Duration
+	}{
+		"sequential": {Pace{Interval: 10 * time.Second}, rows, []time.Duration{0, 0, probeInterval, 10 * time.Second}},
+		"parallel":   {Pace{Async: true, Interval: 10 * time.Second}, rows, []time.Duration{0, 10*time.Second - took}},
+		"overrun":    {Pace{Async: true, Interval: 200 * time.Millisecond}, rows, []time.Duration{0, 0}},
+		"empty":      {Pace{Interval: 10 * time.Second}, nil, []time.Duration{0, 10 * time.Second}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, waited := sessionAt(t, c.pace, c.lines...)
+			begin := time.Now()
+			tasks := s.Update(mustEvent(t, s.Start()), begin).Tasks
+
+			for len(*waited) < len(c.want) {
+				var next []Task
+				for _, task := range tasks {
+					next = append(next, s.Update(mustEvent(t, task), begin.Add(took)).Tasks...)
+				}
+
+				tasks = next
+			}
+
+			if !slices.Equal(*waited, c.want) {
+				t.Errorf("waited %v, want %v", *waited, c.want)
+			}
+		})
+	}
+}
+
 type closingPinger struct{ closed chan struct{} }
 
 func (*closingPinger) Send(context.Context) probe.Result { return probe.FailedResult() }
@@ -577,7 +633,13 @@ func TestSessionCancellationReleasesAdapterResources(t *testing.T) {
 	p := &closingPinger{closed: make(chan struct{}, 2)}
 	ctx, cancel := context.WithCancel(t.Context())
 	row := entry{target: monitor.NewTarget("h#1", "h", "192.0.2.1"), pinger: p}
-	s := newSession(ctx, sessionPorts{}, []entry{row}, []Line{Monitored{}}, false)
+	s := newSession(
+		ctx,
+		sessionPorts{},
+		[]entry{row},
+		[]Line{Monitored{}},
+		Pace{Interval: DefaultInterval},
+	)
 
 	cancel()
 	s.Close()

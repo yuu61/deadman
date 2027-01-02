@@ -40,8 +40,7 @@ type entry struct {
 // monitors its targets, with what the frontend needs from the read. err is the read
 // error; no session exists then. Closing the session (or canceling ctx) stops its
 // monitoring and releases every adapter it holds, including those of a pending reload.
-// async selects parallel probing (every target at once each round) over sequential.
-func (s *Service) Open(ctx context.Context, async bool) (*Session, Loaded, error) {
+func (s *Service) Open(ctx context.Context, pace Pace) (*Session, Loaded, error) {
 	cfg, err := s.ports.LoadConfig(ctx)
 	if err != nil {
 		return nil, Loaded{}, err
@@ -49,7 +48,7 @@ func (s *Service) Open(ctx context.Context, async bool) (*Session, Loaded, error
 
 	rows, lines, loaded := s.build(cfg)
 	ports := sessionPorts{reread: s.reread, log: s.ports.Log, wait: s.ports.Wait}
-	session := newSession(ctx, ports, rows, lines, async)
+	session := newSession(ctx, ports, rows, lines, pace)
 
 	return session, loaded, nil
 }

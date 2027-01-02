@@ -27,6 +27,7 @@
 - **内蔵 SNMP 監視（`probe=snmp`、非推奨）**: 外部の `snmpping` コマンドを使わず、DISMAN-PING-MIB（RFC 4560）を直接操作して IPv6 にも対応しました。実装機器が限られるため非推奨とし、使用時は画面上部で警告します。
 - **SSH 中継の拡張（`probe=ssh`）**: JUNOS CLI 中継（`os=JUNOS`、`interface=`、`instance=`）と、コマンド全体の制限時間 `timeout=`（1 秒超、小数可）に対応しました。`relay=USER@HOST` と `user=` を併記したときの優先順位も定めています。
 - **RouterOS REST API 中継の拡張（`probe=routeros`）**: カスタムポートやゾーン付きを含む IPv6 アドレスの中継先（`relay=[fe80::1%ether1]:8443` など）に対応し、Keep-Alive 接続を再利用します。
+- **巡回の間隔（`-i`）**: 1 秒固定だった巡回の間隔を、`-i` / `--interval` で 0.1〜3600 秒に変えられます（[監視の進み方](display.md#監視の進み方)）。
 - **ペイロード長と断片化禁止（`size=` / `df=`）**: `direct` / `ssh` / `netns` / `vrf` でジャンボフレームや経路 MTU を確認できます（直接 ICMP の `df=on` は経路 MTU 超過の ICMP エラーを判別できる Linux のみ対応）。
 - **送信元指定の拡張（`source=`）**: 直接 ICMP で全 OS の送信元アドレス指定に加え、Linux だけでなく macOS（IPv4 / IPv6）や BSD の IPv6（FreeBSD はリンクローカル宛先）でもインタフェース名で出口を固定できるようにしました（オリジナル版の macOS は `-S` によるアドレス指定のみ、Linux・macOS 以外の OS は非対応）。効かない OS・ファミリーの組み合わせは黙って経路表どおりに送らず構築エラーにします。
 - **アドレスファミリーの固定（`resolve_family=ipv4|ipv6`）**: ホスト名の解決・送信ファミリーを固定し、ADDRESS 列の `[IPv4]` / `[IPv6]` で見分けられます。

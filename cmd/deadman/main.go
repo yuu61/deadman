@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -37,7 +38,7 @@ const usageLine = "usage: deadman [options] configfile"
 
 // flagValues are where the options land as they are parsed.
 type flagValues struct {
-	async   bool
+	pace    monitoring.Pace
 	blink   bool
 	logDir  string
 	check   bool
@@ -91,6 +92,11 @@ func settingOption(
 		return err
 	}
 
+	return readOption(short, long, usage, set)
+}
+
+// readOption is an option whose value set reads and stores, or refuses with an error.
+func readOption(short, long, usage string, set func(word string) error) cliOption {
 	return cliOption{
 		short: short, long: long, usage: usage,
 		define: func(fs *flag.FlagSet, name, usage string) { fs.Func(name, usage, set) },
@@ -124,6 +130,23 @@ func readSplit(word string) (config.Setting, error) {
 	return config.Split(number), nil
 }
 
+// readInterval is the set of an option that gives *interval in seconds.
+func readInterval(interval *time.Duration) func(word string) error {
+	return func(word string) error {
+		seconds, err := strconv.ParseFloat(word, 64)
+		if err != nil {
+			return numberError(err)
+		}
+
+		given, err := monitoring.IntervalOf(seconds)
+		if err == nil {
+			*interval = given
+		}
+
+		return err
+	}
+}
+
 func readGlyph(word string) (config.Setting, error) { return config.Glyph(word), nil }
 
 // cliOptions are the command's options, landing in values, in the order -h lists them.
@@ -133,6 +156,10 @@ func cliOptions(values *flagValues) []cliOption {
 		"scale of ping RTT bar gap: `N` ms (default %g, decimals allowed)",
 		resultbar.DefaultScale,
 	)
+	intervalUsage := fmt.Sprintf(
+		"time between rounds: `SEC` seconds (default %g, decimals allowed)",
+		monitoring.DefaultInterval.Seconds(),
+	)
 	glyphUsage := "RESULT bar glyph set `MODE`: " + tui.GlyphChoices() +
 		" (default " + tui.GlyphAuto + ")"
 
@@ -140,8 +167,9 @@ func cliOptions(values *flagValues) []cliOption {
 		settingOption("s", "scale", scaleUsage, readScale, &values.display),
 		typedOption(
 			"a", "async-mode", "send ping asynchronously",
-			(*flag.FlagSet).BoolVar, &values.async,
+			(*flag.FlagSet).BoolVar, &values.pace.Async,
 		),
+		readOption("i", "interval", intervalUsage, readInterval(&values.pace.Interval)),
 		typedOption(
 			"b", "blink-arrow", "blink arrow in async mode",
 			(*flag.FlagSet).BoolVar, &values.blink,
@@ -232,7 +260,7 @@ func helpText() string {
 type cliArgs struct {
 	ConfigPath string
 	LogDir     string
-	Async      bool
+	Pace       monitoring.Pace
 	Blink      bool
 	Check      bool
 	Format     bool
@@ -244,7 +272,7 @@ type cliArgs struct {
 // Go's flag package stops at the first non-flag argument, so parseIntermixed passes it
 // each option and its value while collecting positionals and honoring the -- terminator.
 func parseArgs(args []string) (cliArgs, error) {
-	var values flagValues
+	values := flagValues{pace: monitoring.Pace{Interval: monitoring.DefaultInterval}}
 
 	fs := newFlagSet(cliOptions(&values))
 
@@ -277,7 +305,7 @@ func parseArgs(args []string) (cliArgs, error) {
 	return cliArgs{
 		ConfigPath: positional[0],
 		LogDir:     values.logDir,
-		Async:      values.async,
+		Pace:       values.pace,
 		Blink:      values.blink,
 		Check:      values.check,
 		Format:     values.format,
@@ -491,7 +519,7 @@ func runMonitoring(
 ) error {
 	svc, logWriter := service(args.ConfigPath, args.LogDir)
 
-	session, loaded, err := svc.Open(context.Background(), args.Async)
+	session, loaded, err := svc.Open(context.Background(), args.Pace)
 	if err != nil {
 		return errors.Join(err, closeLog(logWriter))
 	}

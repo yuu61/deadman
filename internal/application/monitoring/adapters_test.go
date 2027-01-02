@@ -59,7 +59,7 @@ func TestUnreceivedReloadFollowsLifetime(t *testing.T) {
 				Host:       capable,
 			})
 
-			s, _, err := svc.Open(ctx, false)
+			s, _, err := svc.Open(ctx, Pace{Interval: DefaultInterval})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +93,7 @@ func TestPreparedTransferAndCancellationRace(t *testing.T) {
 		src := source()
 		svc := reloadingService(p, src.load)
 
-		s, _, err := svc.Open(ctx, false)
+		s, _, err := svc.Open(ctx, Pace{Interval: DefaultInterval})
 		if err != nil {
 			t.Fatal(err)
 		}

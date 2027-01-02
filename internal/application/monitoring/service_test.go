@@ -63,7 +63,7 @@ func source(lines ...config.Line) *fakeSource {
 func openSession(t *testing.T, svc *Service, async bool) (*Session, Loaded) {
 	t.Helper()
 
-	s, loaded, err := svc.Open(t.Context(), async)
+	s, loaded, err := svc.Open(t.Context(), Pace{Async: async, Interval: DefaultInterval})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestOpen(t *testing.T) {
 
 	src.err = errors.New("open deadman.conf: no such file or directory")
 
-	failed, _, err := svc.Open(t.Context(), false)
+	failed, _, err := svc.Open(t.Context(), Pace{Interval: DefaultInterval})
 	if err == nil || failed != nil {
 		t.Fatalf(
 			"Open with an unreadable config = %v, %v; want no session and the error",
@@ -488,7 +488,7 @@ func TestReloadCarriesOverStatsByKey(t *testing.T) {
 // fold, so the logged state, rtt, avg and snt include this probe.
 func TestRecordFoldsAndLogs(t *testing.T) {
 	log := &recordingLog{}
-	s := newSession(t.Context(), sessionPorts{log: log}, nil, nil, false)
+	s := newSession(t.Context(), sessionPorts{log: log}, nil, nil, Pace{Interval: DefaultInterval})
 	t.Cleanup(s.Close)
 
 	tg := monitor.NewTarget("host#1", "host", "8.8.8.8")
@@ -534,7 +534,7 @@ func TestRecordFoldsAndLogs(t *testing.T) {
 
 // Without a ResultLog (no -l), record still folds the result and logs nothing.
 func TestRecordWithoutLog(t *testing.T) {
-	s := newSession(t.Context(), sessionPorts{}, nil, nil, false)
+	s := newSession(t.Context(), sessionPorts{}, nil, nil, Pace{Interval: DefaultInterval})
 	t.Cleanup(s.Close)
 
 	tg := monitor.NewTarget("host#1", "host", "8.8.8.8")
@@ -593,7 +593,7 @@ func TestReloadDuplicateRowsKeepIndependentHistories(t *testing.T) {
 		},
 		Host: capable,
 	})
-	s := newSession(t.Context(), sessionPorts{}, nil, nil, false)
+	s := newSession(t.Context(), sessionPorts{}, nil, nil, Pace{Interval: DefaultInterval})
 	t.Cleanup(s.Close)
 
 	spec := config.Target{Name: "same", Addr: "192.0.2.1", Params: probe.Direct{}}
