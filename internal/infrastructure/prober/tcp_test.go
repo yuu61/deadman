@@ -213,33 +213,35 @@ func tcpForEndpoint(t *testing.T, endpoint string) probe.Pinger {
 	return p
 }
 
+// Both adapters of a connection take their family from the plan. A name of no family is IPv4's
+// for a TCP probe, and the resolver's choice for a TLS one.
 func TestNewTCPPingerFamily(t *testing.T) {
+	port := probe.PortNumber(53)
+
 	for _, c := range []struct {
 		addr    string
-		family  probe.Family
+		params  probe.LocalParams
 		network string
 	}{
-		{"example.com", probe.FamilyUnknown, networkIPv4},
-		{"example.com", probe.FamilyIPv4, networkIPv4},
-		{"example.com", probe.FamilyIPv6, networkIPv6},
-		{"::1", probe.FamilyUnknown, networkIPv6},
+		{"example.com", probe.TCP{Port: port}, networkIPv4},
+		{"example.com", probe.TCP{Port: port, Family: probe.FamilyIPv4}, networkIPv4},
+		{"example.com", probe.TCP{Port: port, Family: probe.FamilyIPv6}, networkIPv6},
+		{"::1", probe.TCP{Port: port}, networkIPv6},
+		{"example.com", probe.TLS{Port: port}, networkAny},
+		{"example.com", probe.TLS{Port: port, Family: probe.FamilyIPv4}, networkIPv4},
+		{"example.com", probe.TLS{Port: port, Family: probe.FamilyIPv6}, networkIPv6},
+		{"::1", probe.TLS{Port: port}, networkIPv6},
 	} {
-		plan := compiled(
-			t,
-			probe.Spec{
-				Addr:   c.addr,
-				Params: probe.TCP{Port: probe.PortNumber(53), Family: c.family},
-			},
-		)
+		plan := compiled(t, probe.Spec{Addr: c.addr, Params: c.params})
 
-		p, err := New(plan, "tcp")
+		p, err := New(plan, "row#1")
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		tcp, ok := p.(*tcpPinger)
 		if !ok || tcp.network != c.network || tcp.dest != plan.Destination() || tcp.port != "53" {
-			t.Errorf("%s/%s: unexpected pinger %+v", c.addr, c.family, p)
+			t.Errorf("%s %+v: unexpected pinger %+v", c.addr, c.params, p)
 		}
 	}
 }

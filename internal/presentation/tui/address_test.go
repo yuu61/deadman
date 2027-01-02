@@ -17,6 +17,7 @@ func TestViewDistinguishesResolveFamily(t *testing.T) {
 		methods := []probe.Params{
 			probe.Direct{Family: family},
 			probe.QUIC{Family: family},
+			probe.TLS{Family: family},
 			probe.TCP{Port: probe.PortNumber(80), Family: family},
 			probe.SSH{Host: "jump", OS: probe.OSLinux, Family: family},
 			probe.Netns{Name: "ns", Family: family},

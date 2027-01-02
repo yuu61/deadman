@@ -151,6 +151,7 @@ long-host  2001:db8::1  probe=quic
 | [`direct`](#direct) | 監視元からの ICMP echo | なし | `source`, `resolve_family`, `size`, `df`, `timeout` |
 | [`nexthop`](#nexthop) | ゲートウェイを強制した ICMP echo（Linux のみ） | `nexthop` | `source`, `timeout` |
 | [`tcp`](#tcp) | TCP 接続（IPv4 / IPv6） | `port` | `resolve_family`, `timeout` |
+| [`tls`](#tls) | TCP 接続と TLS ハンドシェイク（IPv4 / IPv6） | なし | `port`, `sni`, `verify`, `resolve_family`, `timeout` |
 | [`quic`](#quic) | QUIC ハンドシェイク | なし | `port`, `alpn`, `sni`, `verify`, `resolve_family`, `timeout` |
 | [`ssh`](#ssh) | 中継先で実行する ping | `relay`, `os` | `user`, `key`, `source`, `resolve_family`, `size`, `df`, `timeout`。JUNOS では `interface`, `instance` も可 |
 | [`netns` / `vrf`](#netns--vrf) | ネットワーク名前空間 / VRF の中で実行する ping（Linux のみ） | `relay` | `source`, `resolve_family`, `size`, `df` |
@@ -161,6 +162,7 @@ long-host  2001:db8::1  probe=quic
 local       192.0.2.1
 forced      192.0.2.1        probe=nexthop nexthop=192.0.2.254 source=eth0
 web         example.com      probe=tcp port=443
+https       example.com      probe=tls
 h3          example.com      probe=quic
 remote      service.internal probe=ssh relay=jump os=Linux resolve_family=ipv4
 namespace   service.internal probe=netns relay=ns1 resolve_family=ipv6
@@ -221,6 +223,28 @@ Go の標準ライブラリで TCP 接続を確立し、データを送らずに
 - 名前解決やローカルのソケットが失敗した。
 
 SYN だけを送る旧実装と異なり、接続ログや TIME_WAIT が発生することがあります。
+
+### tls
+
+TCP で接続し、TLS のハンドシェイクが完了するまでの時間を RTT として測ります。外部コマンドや特権は要りません。
+
+ファイアウォールやロードバランサーなどが対象の代わりに TCP 接続を受ける経路では、対象まで届いていなくても `tcp` は応答ありになります。`tls` は、ハンドシェイクが完了して初めて応答ありとします。
+
+| 属性 | 既定値 | 説明 |
+| --- | --- | --- |
+| `port=` | `443` | 1〜65535 |
+| `sni=` | 宛先のホスト名（IP アドレスなら無し） | TLS の ServerName。IP アドレスで監視する相手が名前を求めるときに指定する |
+| `verify=` | `off` | 証明書を検証するか。`sni=` の名前（無ければ宛先の IP アドレス）と照合する |
+| `resolve_family=` | なし | [共通の属性](#resolve_family) |
+| `timeout=` | `5` | [共通の属性](#timeout) |
+
+ホスト名は direct と同じく監視元で解決します。RTT に名前解決の時間は含めません。
+RTT は接続とハンドシェイクを合わせた時間なので、ping の 2〜3 倍ほどになります。
+
+- 接続かハンドシェイクが時間切れになった場合は、応答なし（`X`、損失）です。対象に届かないと通知された場合の扱いは [tcp](#tcp) と同じです。
+- 接続を拒否された、接続が途中で切れた、相手が TLS を話さない、証明書の検証に失敗した、名前解決に失敗した場合は、死活不明（`?`）で、統計に加えません。
+- 対応する TLS は 1.2 と 1.3 です。1.1 以前しか使えない相手は `?` になります。
+- HTTP の要求は送りません。ステータスや本文は調べません。
 
 ### quic
 
@@ -303,7 +327,7 @@ SNMPv2c でエージェントに RFC 4560（DISMAN-PING-MIB）の ping を依頼
 
 ### size / df
 
-`direct` / `ssh` / `netns` / `vrf` で使えます。TCP・QUIC・nexthop・RouterOS・SNMP には指定できません。
+`direct` / `ssh` / `netns` / `vrf` で使えます。TCP・TLS・QUIC・nexthop・RouterOS・SNMP には指定できません。
 
 - `size=バイト数` は、IP ヘッダーと ICMP ヘッダーを除くペイロードの長さです。上限は 65507 バイト（JUNOS は 65468 バイト）です。直接 ICMP は返信を識別する情報を収めるため 24 バイト以上、中継先の ping は 16 バイト以上を受け付けます。中継先の ping は送信時刻をペイロードに入れて RTT を出すため、それより短いと RTT の無い返信になり、0 ms と見分けがつかないからです。既定は直接 ICMP が 24、中継先の ping が 56 バイトです。
 - `df=on|off` は断片化を禁止するかです。`true` / `false`、`yes` / `no`、`1` / `0` も、大文字小文字を区別せずに受け付けます。既定は `off`（OS の標準動作）です。
@@ -325,16 +349,16 @@ SNMPv2c でエージェントに RFC 4560（DISMAN-PING-MIB）の ping を依頼
 `resolve_family=ipv4|ipv6` は、ホスト名の宛先を送るファミリーを固定します。
 画面の ADDRESS 列には `google.com [IPv4]` / `google.com [IPv6]` のように表示し、同じホスト名の監視を見分けられます。
 
-- `direct` / `tcp` / `quic` では、監視元で解決するレコードを選びます。
+- `direct` / `tcp` / `tls` / `quic` では、監視元で解決するレコードを選びます。
 - `ssh` / `netns` / `vrf` では、中継先で実行する ping のファミリー（`-4` / `-6`）を選びます。監視元の DNS には問い合わせず、名前解決は ping を実行する側に任せます。宛先がホスト名なら、これか送信元アドレスが必須です。
 - 宛先が IP アドレスなら省略でき、書いたファミリーがアドレスと異なると構築エラーです。
 - 省略すると、送信元アドレスを書いた行ではそのファミリーになります。TCP のホスト名は省略時に IPv4 を使います。
 
 ### verify
 
-`verify=on|off` は TLS 証明書を検証するかです。`quic` と `routeros` で使えます。
+`verify=on|off` は TLS 証明書を検証するかです。`tls`・`quic`・`routeros` で使えます。
 `true` / `false`、`yes` / `no`、`1` / `0` も、大文字小文字を区別せずに受け付けます。
-既定は `quic` が `off`、`routeros` が `on` です。
+既定は `tls` と `quic` が `off`、`routeros` が `on` です。
 
 ### timeout
 
@@ -345,6 +369,7 @@ RTT が 1 秒を超える回線（衛星回線など）では、`timeout=3` の�
 | --- | --- | --- | --- |
 | `direct` / `nexthop` | 送ってから応答を待つ時間 | `1` | 0.01〜60 |
 | `tcp` | 接続できるまで待つ時間 | `5` | 0.01〜60 |
+| `tls` | TCP 接続と TLS のハンドシェイクが終わるまで待つ時間 | `5` | 0.01〜60 |
 | `quic` | ハンドシェイクが終わるまで待つ時間 | `5` | 0.01〜60 |
 | `ssh` | SSH の接続と ping を含む全体の時間 | `5`（Darwin の IPv6 は `15`） | 1 より大きい値（[ssh](#ssh)） |
 
@@ -468,6 +493,7 @@ IP アドレスの中継先も正規化して比べます。ホスト名の大�
 | `direct` | `source`, `resolve_family`, `size`, `df` | `timeout` |
 | `nexthop` | `nexthop`, `source` | `timeout` |
 | `tcp` | `port`, `resolve_family` | `timeout` |
+| `tls` | `port`, `sni`, `verify`, `resolve_family` | `timeout` |
 | `quic` | `port`, `alpn`, `sni`, `verify`, `resolve_family` | `timeout` |
 | `ssh` | `relay` のホスト, `os`, `source`, `resolve_family`, `size`, `df`, `interface`, `instance` | `user`（`relay=` 内のユーザーを含む）, `key`, `timeout` |
 | `netns` / `vrf` | `relay`, `source`, `resolve_family`, `size`, `df` | |
@@ -488,6 +514,8 @@ IP アドレスの中継先も正規化して比べます。ホスト名の大�
 TCP は hping3 による SYN 送信から標準の TCP 接続に変わりました。既存の `probe=tcp port=...` はそのまま使えます。ファミリーを行の同一性に加えたため、既存の TCP 行も新しいログファイルに書き始めます。
 
 `probe=ssh` の `timeout=` に 1 秒以下を書いた行は、構築エラーになりました。SSH の接続にかかる時間に 1 秒を足した値より長くするか、`timeout=` を消して既定値を使ってください（[ssh](#ssh)）。
+
+`quic` の `sni=` に空白や制御文字を含む行は、構築エラーになりました。
 
 先頭ゼロ付き IPv4 はホスト名でなく IP アドレスとして扱うようになりました。
 IP アドレスの表示と `targets.tsv` のアドレス欄も標準表記になります。

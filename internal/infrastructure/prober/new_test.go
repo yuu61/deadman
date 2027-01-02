@@ -203,6 +203,7 @@ func sendCases() []sendCase {
 		{"netns", with(probe.Netns{Name: "ns"}), unsentOffLinux},
 		{"vrf", with(probe.VRF{Name: "v"}), unsentOffLinux},
 		{"tcp", with(probe.TCP{Port: probe.PortNumber(80)}), sentEverywhere},
+		{"tls", with(probe.TLS{}), sentEverywhere},
 		{"quic", with(probe.QUIC{}), sentEverywhere},
 		{
 			// The relay's ping takes the source and df, so this OS does not matter.

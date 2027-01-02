@@ -9,14 +9,19 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-// tcpPinger opens and closes one ordinary TCP connection per probe. No external
-// command or raw socket is needed. Only an established connection confirms a response.
+// dialFunc opens a connection as [net.Dialer.DialContext] does.
+type dialFunc func(ctx context.Context, network, address string) (net.Conn, error)
+
+// tcpPinger opens and closes one ordinary TCP connection per probe, with a TLS handshake on
+// it for probe=tls. No external command or raw socket is needed. Only the connection (and the
+// handshake) going through confirms a response.
 type tcpPinger struct {
 	dest    probe.Destination
 	port    string
 	network string        // LookupNetIP network, fixed by Compile.
 	timeout time.Duration // the wait for the connection, apart from the name lookup.
-	dial    func(context.Context, string, string) (net.Conn, error)
+	connect dialFunc      // what the probe times: the connection, and the handshake on it if any.
+	route   dialFunc      // a plain dial, for the route check.
 }
 
 func newTCPPinger(dest probe.Destination, params probe.TCP) *tcpPinger {
@@ -27,7 +32,8 @@ func newTCPPinger(dest probe.Destination, params probe.TCP) *tcpPinger {
 		port:    params.Port.String(),
 		network: resolveNetwork(params.Family),
 		timeout: params.Timeout.Duration(),
-		dial:    dialer.DialContext,
+		connect: dialer.DialContext,
+		route:   dialer.DialContext,
 	}
 }
 
@@ -41,7 +47,7 @@ func (p *tcpPinger) Send(ctx context.Context) probe.Result {
 	defer cancel()
 
 	start := time.Now()
-	conn, err := p.dial(wait, "tcp", addr)
+	conn, err := p.connect(wait, "tcp", addr)
 	rtt := float64(time.Since(start).Microseconds()) / usPerMs
 
 	if err == nil {
@@ -56,7 +62,7 @@ func (p *tcpPinger) Send(ctx context.Context) probe.Result {
 // the route up without sending anything, so it fails for this host's own unreachable or
 // prohibit route, and succeeds when the notice came from a neighbor or a router.
 func (p *tcpPinger) routeFails(ctx context.Context, addr string) bool {
-	conn, err := p.dial(ctx, "udp", addr)
+	conn, err := p.route(ctx, "udp", addr)
 	if err != nil {
 		return true
 	}
@@ -67,7 +73,9 @@ func (p *tcpPinger) routeFails(ctx context.Context, addr string) bool {
 }
 
 // tcpDialResult classifies a dial. DNS failures are handled before dialing.
-// Local socket failures did not observe the target.
+// Local socket failures did not observe the target, and a TLS handshake that failed rather
+// than ran out (a certificate refused, a peer that does not speak TLS, a reset) is not the
+// answer the probe asks for, nor the target's silence.
 // ECONNREFUSED alone cannot distinguish a TCP RST from ICMP port-unreachable or
 // local rejection, so a refusal is unavailable rather than evidence of a response.
 // routeFails is asked only after a notice that the host cannot be reached, which this

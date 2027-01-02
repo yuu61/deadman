@@ -16,8 +16,9 @@ const (
 	MethodQUIC
 	MethodSSH
 	MethodNexthop
+	MethodTLS
 )
-const methodCount = int(MethodNexthop) + 1
+const methodCount = int(MethodTLS) + 1
 
 var methodNames = [...]string{
 	"direct",
@@ -29,6 +30,7 @@ var methodNames = [...]string{
 	"quic",
 	"ssh",
 	"nexthop",
+	"tls",
 }
 
 // Methods returns every supported method.

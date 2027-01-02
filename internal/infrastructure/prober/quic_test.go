@@ -8,9 +8,10 @@ import (
 
 // The QUIC defaults are the contract's sharp edges: verify defaults OFF (the opposite of
 // routeros), the port defaults to 443, the ALPN to h3, and the SNI falls back to a
-// hostname Addr but not to an IP literal — including a zoned IPv6 literal. probe.Compile
-// fills them in; this is a white-box check that they reach the [tls.Config] — no network —
-// so the plan and the probe cannot silently drift.
+// hostname Addr but not to an IP literal — including a zoned IPv6 literal — whose address is
+// for the certificate check alone. probe.Compile fills them in; this is a white-box check
+// that they reach the [tls.Config] — no network — so the plan and the probe cannot silently
+// drift.
 func TestNewQUICPinger(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -19,7 +20,7 @@ func TestNewQUICPinger(t *testing.T) {
 		wantPort     string
 		wantInsecure bool
 		wantALPN     string
-		wantSNI      string
+		wantName     string
 	}{
 		{
 			name: "defaults_ip",
@@ -31,7 +32,7 @@ func TestNewQUICPinger(t *testing.T) {
 			wantPort:     "443",
 			wantInsecure: true, // verify defaults OFF.
 			wantALPN:     "h3",
-			wantSNI:      "", // a bare IP literal sends no SNI by default.
+			wantName:     "1.2.3.4", // checked against the certificate, never sent as an SNI.
 		},
 		{
 			name: "hostname_sni_fallback",
@@ -43,10 +44,10 @@ func TestNewQUICPinger(t *testing.T) {
 			wantPort:     "443",
 			wantInsecure: true,
 			wantALPN:     "h3",
-			wantSNI:      "example.com", // a hostname Addr becomes the SNI.
+			wantName:     "example.com", // a hostname Addr becomes the SNI.
 		},
 		{
-			// A zoned IPv6 literal is still a literal: no SNI, zone not leaked.
+			// A zoned IPv6 literal is still a literal: no SNI, and a certificate names no zone.
 			name: "zoned_ipv6_literal_no_sni",
 			spec: probe.Spec{
 				Addr:   "fe80::1%eth0",
@@ -56,7 +57,7 @@ func TestNewQUICPinger(t *testing.T) {
 			wantPort:     "443",
 			wantInsecure: true,
 			wantALPN:     "h3",
-			wantSNI:      "",
+			wantName:     "fe80::1",
 		},
 		{
 			name: "verify_on_secures",
@@ -68,7 +69,7 @@ func TestNewQUICPinger(t *testing.T) {
 			wantPort:     "443",
 			wantInsecure: false, // only an explicit truthy value verifies.
 			wantALPN:     "h3",
-			wantSNI:      "",
+			wantName:     "1.2.3.4",
 		},
 		{
 			name: "verify_off_stays_insecure",
@@ -80,7 +81,7 @@ func TestNewQUICPinger(t *testing.T) {
 			wantPort:     "443",
 			wantInsecure: true,
 			wantALPN:     "h3",
-			wantSNI:      "",
+			wantName:     "1.2.3.4",
 		},
 		{
 			name: "explicit_port_alpn_sni",
@@ -96,7 +97,7 @@ func TestNewQUICPinger(t *testing.T) {
 			wantPort:     "8443",
 			wantInsecure: true,
 			wantALPN:     "hq-interop",
-			wantSNI:      "host.internal",
+			wantName:     "host.internal",
 		},
 	}
 
@@ -128,8 +129,8 @@ func TestNewQUICPinger(t *testing.T) {
 				t.Errorf("NextProtos = %v, want [%q]", p.tlsConfig.NextProtos, c.wantALPN)
 			}
 
-			if p.tlsConfig.ServerName != c.wantSNI {
-				t.Errorf("ServerName = %q, want %q", p.tlsConfig.ServerName, c.wantSNI)
+			if p.tlsConfig.ServerName != c.wantName {
+				t.Errorf("ServerName = %q, want %q", p.tlsConfig.ServerName, c.wantName)
 			}
 
 			// quic-go must not give up on a silent peer before the probe does.

@@ -128,6 +128,21 @@ func TestPlanLabel(t *testing.T) {
 			describe: "QUIC 8443",
 		},
 		{
+			name:     "tls",
+			spec:     probe.Spec{Addr: "1.1.1.1", Params: probe.TLS{}},
+			method:   probe.MethodTLS,
+			describe: "TLS",
+		},
+		{
+			name: "tls_port",
+			spec: probe.Spec{
+				Addr:   "1.1.1.1",
+				Params: probe.TLS{Port: probe.PortNumber(8443)},
+			},
+			method:   probe.MethodTLS,
+			describe: "TLS 8443",
+		},
+		{
 			name: "tcp",
 			spec: probe.Spec{
 				Addr:   "1.1.1.1",

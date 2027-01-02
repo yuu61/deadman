@@ -187,7 +187,8 @@ func checkArgv(t *testing.T, plan probe.Plan, built *subprocessPinger) {
 		name = p.Name
 	case probe.SSH:
 		name = p.Host
-	case probe.Direct, probe.TCP, probe.QUIC, probe.Nexthop, probe.SNMP, probe.RouterOS:
+	case probe.Direct, probe.TCP, probe.TLS, probe.QUIC, probe.Nexthop, probe.SNMP,
+		probe.RouterOS:
 		t.Fatalf("%s built a command", plan.Method())
 	default:
 		t.Fatalf("unknown parameters %T", p)

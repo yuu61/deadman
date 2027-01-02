@@ -32,6 +32,7 @@ func TestWaitForTheAnswerStartsAfterTheLookup(t *testing.T) {
 
 	for _, params := range []probe.Params{
 		probe.TCP{Port: port, Timeout: wait},
+		probe.TLS{Port: port, Timeout: wait, Family: probe.FamilyIPv4},
 		probe.QUIC{Port: port, Timeout: wait, Family: probe.FamilyIPv4},
 	} {
 		plan := compiled(t, probe.Spec{Addr: "slow-lookup.example.invalid.", Params: params})
@@ -53,7 +54,7 @@ func TestWaitForTheAnswerStartsAfterTheLookup(t *testing.T) {
 			}
 
 			if tcp, ok := p.(*tcpPinger); ok {
-				tcp.dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+				tcp.connect = func(ctx context.Context, _, _ string) (net.Conn, error) {
 					<-ctx.Done()
 
 					return nil, ctx.Err()
@@ -143,6 +144,7 @@ func TestPingerTakesThePlansTimeout(t *testing.T) {
 		probe.Direct{Timeout: wait},
 		probe.Nexthop{Gateway: netip.MustParseAddr("192.0.2.254"), Timeout: wait},
 		probe.TCP{Port: probe.PortNumber(443), Timeout: wait},
+		probe.TLS{Timeout: wait},
 		probe.QUIC{Timeout: wait},
 	} {
 		plan := compiled(t, probe.Spec{Addr: "192.0.2.1", Params: params})

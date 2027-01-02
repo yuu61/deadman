@@ -32,6 +32,11 @@ func TestCompileRejectsInvalidConditions(t *testing.T) {
 		{Addr: "host", Params: QUIC{Port: PortNumber(0)}},
 		{Addr: "host", Params: QUIC{Verify: Verification(99)}},
 		{Addr: "host", Params: QUIC{ALPN: strings.Repeat("x", 256)}},
+		{Addr: "host", Params: QUIC{SNI: "web 1"}},
+		{Addr: "host", Params: TLS{SNI: "web\t1"}},
+		{Addr: "host", Params: TLS{Port: PortNumber(0)}},
+		{Addr: "host", Params: TLS{Verify: Verification(99)}},
+		{Addr: "192.0.2.1", Params: TLS{Family: FamilyIPv6}},
 		{Addr: "host", Params: Direct{Family: Family(99)}},
 		{Addr: "192.0.2.1", Params: Direct{Family: FamilyIPv6}},
 		{Addr: "192.0.2.1", Params: QUIC{Family: FamilyIPv6}},
@@ -157,6 +162,12 @@ func TestCompiledDefaultsHaveIdenticalPaths(t *testing.T) {
 			QUIC{},
 			QUIC{Port: PortNumber(443), ALPN: "h3", SNI: "example.com", Verify: VerifyDisabled},
 		},
+		{
+			MethodTLS,
+			"example.com",
+			TLS{},
+			TLS{Port: PortNumber(443), SNI: "example.com", Verify: VerifyDisabled},
+		},
 		// A source address fixes the family a name resolves in.
 		{
 			MethodDirect,
@@ -234,6 +245,10 @@ func TestIdentitySeparatesConditions(t *testing.T) {
 		{Addr: "example.com", Params: QUIC{}},
 		{Addr: "example.com", Params: QUIC{ALPN: "hq"}},
 		{Addr: "example.com", Params: QUIC{SNI: "other"}},
+		{Addr: "example.com", Params: TLS{}},
+		{Addr: "example.com", Params: TLS{Port: PortNumber(8443)}},
+		{Addr: "example.com", Params: TLS{SNI: "other"}},
+		{Addr: "example.com", Params: TLS{Family: FamilyIPv4}},
 		{Addr: "a:b", Params: Direct{Source: SourceInterface("c")}},
 		{Addr: "a", Params: Direct{Source: SourceInterface("b:c")}},
 		{
@@ -264,6 +279,11 @@ func TestIdentitySeparatesVerification(t *testing.T) {
 			name:     "quic",
 			disabled: QUIC{Verify: VerifyDisabled},
 			enabled:  QUIC{Verify: VerifyEnabled},
+		},
+		{
+			name:     "tls",
+			disabled: TLS{Verify: VerifyDisabled},
+			enabled:  TLS{Verify: VerifyEnabled},
 		},
 		{
 			name: "routeros",
@@ -402,7 +422,7 @@ func TestPortOmissionIsNotZero(t *testing.T) {
 	}
 
 	q, ok := mustCompile(t, Spec{Addr: "host", Params: QUIC{}}).Params().(QUIC)
-	if !ok || q.Port != PortNumber(defaultQUICPort) {
+	if !ok || q.Port != PortNumber(defaultHandshakePort) {
 		t.Errorf("quic without a port = %+v, want the default", q.Port)
 	}
 

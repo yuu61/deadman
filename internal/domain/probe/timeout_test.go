@@ -69,6 +69,7 @@ func waitingMethods(timeout Timeout) []Params {
 		Direct{Timeout: timeout},
 		Nexthop{Gateway: netip.MustParseAddr("192.0.2.254"), Timeout: timeout},
 		TCP{Port: PortNumber(443), Timeout: timeout},
+		TLS{Timeout: timeout},
 		QUIC{Timeout: timeout},
 	}
 }
@@ -76,7 +77,7 @@ func waitingMethods(timeout Timeout) []Params {
 // An echo waits as long as ping does, and a connection or a handshake longer.
 func TestDefaultWaits(t *testing.T) {
 	for i, want := range []time.Duration{
-		time.Second, time.Second, 5 * time.Second, 5 * time.Second,
+		time.Second, time.Second, 5 * time.Second, 5 * time.Second, 5 * time.Second,
 	} {
 		omitted := Spec{Addr: "192.0.2.1", Params: waitingMethods(Timeout{})[i]}
 		explicit := Spec{Addr: "192.0.2.1", Params: waitingMethods(TimeoutAfter(want))[i]}

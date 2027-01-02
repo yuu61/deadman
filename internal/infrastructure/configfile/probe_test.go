@@ -14,6 +14,7 @@ func TestParseEveryMethodIntoTypedConditions(t *testing.T) {
 		probe.MethodDirect:   "source=eth0",
 		probe.MethodTCP:      "probe=tcp port=80",
 		probe.MethodQUIC:     "probe=quic port=8443 alpn=h3 sni=example.com verify=yes",
+		probe.MethodTLS:      "probe=tls port=8443 sni=example.com verify=yes",
 		probe.MethodSSH:      "probe=ssh relay=jump os=Darwin user=admin key=/key",
 		probe.MethodNetns:    "probe=netns relay=ns",
 		probe.MethodVRF:      "probe=vrf relay=blue",
@@ -51,6 +52,7 @@ func TestParseRefusesEmptyValues(t *testing.T) {
 		"probe=quic sni=",
 		`probe=quic sni=""`,
 		"probe=quic port=",
+		"probe=tls sni=",
 		"probe=routeros relay=r username=u password=p scheme=",
 		"probe=ssh relay=jump os=Linux user=",
 	} {
@@ -205,6 +207,7 @@ func TestParseConfigRejectsUnknownAndLegacyAttributes(t *testing.T) {
 		"tcp=dstport:80",
 		"relay=jump",
 		"probe=quic source=eth0",
+		"probe=tls alpn=h3",
 		"probe=quic verify=maybe",
 		"probe=quic port=abc",
 		"probe=quic port=443 port=8443",

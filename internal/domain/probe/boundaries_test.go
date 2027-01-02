@@ -28,6 +28,10 @@ func TestCompilePortBoundaries(t *testing.T) {
 				Port: port, Family: FamilyIPv4, ALPN: "h3", Verify: VerifyDisabled,
 				Timeout: TimeoutAfter(time.Second),
 			},
+			TLS{
+				Port: port, Family: FamilyIPv4, Verify: VerifyDisabled,
+				Timeout: TimeoutAfter(time.Second),
+			},
 			RouterOS{
 				Host: "router", Port: port, Scheme: "https",
 				Username: "user", Password: "secret", Verify: VerifyEnabled,

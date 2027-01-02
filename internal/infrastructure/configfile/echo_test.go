@@ -48,7 +48,8 @@ func TestParseTargetTimeout(t *testing.T) {
 	input := "direct 192.0.2.1 timeout=3\n" +
 		"forced 192.0.2.1 probe=nexthop nexthop=192.0.2.254 timeout=3\n" +
 		"web 192.0.2.1 probe=tcp port=443 timeout=3\n" +
-		"h3 192.0.2.1 probe=quic timeout=3\n"
+		"h3 192.0.2.1 probe=quic timeout=3\n" +
+		"https 192.0.2.1 probe=tls timeout=3\n"
 
 	cfg, err := Parse(strings.NewReader(input))
 	if err != nil {
@@ -62,6 +63,7 @@ func TestParseTargetTimeout(t *testing.T) {
 		params[probe.Nexthop](t, target(t, cfg, 1).Params).Timeout,
 		params[probe.TCP](t, target(t, cfg, 2).Params).Timeout,
 		params[probe.QUIC](t, target(t, cfg, 3).Params).Timeout,
+		params[probe.TLS](t, target(t, cfg, 4).Params).Timeout,
 	} {
 		if got != want {
 			t.Errorf("line %d: timeout = %v, want %v", i+1, got, want)
