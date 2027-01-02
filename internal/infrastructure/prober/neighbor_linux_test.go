@@ -94,7 +94,7 @@ func TestNeighborReplyDistinguishesCacheErrors(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			mac, state, err := neighborReply(c.raw, unix.AF_INET, 7, net.ParseIP("192.0.2.1"))
-			if mac != nil || state != neighMissing {
+			if mac != nil || state != unix.NUD_NONE {
 				t.Fatalf("error response produced a neighbor: %s, %d", mac, state)
 			}
 
@@ -121,7 +121,10 @@ func TestNeighborReplyReadsARPAndNDP(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for _, state := range []uint16{unix.NUD_REACHABLE, unix.NUD_STALE, unix.NUD_FAILED} {
+		for _, state := range []uint16{
+			unix.NUD_INCOMPLETE, unix.NUD_REACHABLE, unix.NUD_STALE, unix.NUD_DELAY,
+			unix.NUD_PROBE, unix.NUD_FAILED, unix.NUD_NOARP, unix.NUD_PERMANENT,
+		} {
 			// Reuse the selector's destination attribute in a kernel-style reply.
 			data := bytes.Clone(raw[unix.SizeofNlMsghdr:])
 			nd := unix.NdMsg{Family: data[0], Ifindex: 7, State: state}
@@ -143,37 +146,57 @@ func TestNeighborReplyReadsARPAndNDP(t *testing.T) {
 
 			got, st, err := neighborReply(
 				neighborMessage(t, unix.RTM_NEWNEIGH, data),
-				family,
-				7,
-				ip,
+				family, 7, ip,
 			)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			want := neighStale
+			var want net.HardwareAddr // only a state that vouches for one hands it out.
 
 			switch state {
-			case unix.NUD_REACHABLE:
-				want = neighReachable
-			case unix.NUD_FAILED:
-				want = neighMissing
+			case unix.NUD_INCOMPLETE, unix.NUD_FAILED, unix.NUD_NOARP:
 			default:
-				// Other usable states are unconfirmed.
+				want = mac
 			}
 
-			if st != want || (want != neighMissing && !bytes.Equal(got, mac)) {
-				t.Fatalf(
-					"%s state=%d: MAC=%s state=%d, want %s state=%d",
-					address,
-					state,
-					got,
-					st,
-					mac,
-					want,
-				)
+			if st != nudState(state) || !bytes.Equal(got, want) {
+				t.Fatalf("%s state=%#x: MAC=%s state=%#x, want %s", address, state, got, st, want)
 			}
 		}
+	}
+}
+
+// A permanent entry on a link without addresses (a tun) is confirmed, but there is no MAC to
+// send to.
+func TestNeighborReplyWithoutAMACIsNoEntry(t *testing.T) {
+	ip := net.ParseIP("2001:db8::1")
+
+	raw, family, err := neighborRequest(7, ip)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data := raw[unix.SizeofNlMsghdr:]
+	nd := unix.NdMsg{Family: data[0], Ifindex: 7, State: unix.NUD_PERMANENT}
+
+	_, err = binary.Encode(data, binary.NativeEndian, nd)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	attr := unix.RtAttr{Len: unix.SizeofRtAttr, Type: unix.NDA_LLADDR}
+
+	data, err = binary.Append(data, binary.NativeEndian, attr)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mac, state, err := neighborReply(
+		neighborMessage(t, unix.RTM_NEWNEIGH, data), family, 7, ip,
+	)
+	if err != nil || mac != nil || state != unix.NUD_NONE {
+		t.Fatalf("MAC=%v state=%#x error=%v, want no entry", mac, state, err)
 	}
 }
 
@@ -185,7 +208,7 @@ func TestNeighLookupMissingEntryOnKernel(t *testing.T) {
 
 	for _, ip := range []net.IP{net.ParseIP("192.0.2.254"), net.ParseIP("2001:db8::ffff")} {
 		mac, state, err := neighLookup(t.Context(), iface.Index, ip)
-		if err != nil || mac != nil || state != neighMissing {
+		if err != nil || mac != nil || state != unix.NUD_NONE {
 			t.Fatalf("absent neighbor: MAC=%s state=%d error=%v", mac, state, err)
 		}
 	}
@@ -198,7 +221,7 @@ func TestResolveNeighborCancellation(t *testing.T) {
 
 	_, err := resolveNeighbor(
 		ctx,
-		func(context.Context) (net.HardwareAddr, neighState, error) { return nil, neighMissing, nil },
+		func(context.Context) (net.HardwareAddr, nudState, error) { return nil, unix.NUD_NONE, nil },
 		func(context.Context) error {
 			kicked = true
 
@@ -212,41 +235,176 @@ func TestResolveNeighborCancellation(t *testing.T) {
 	}
 }
 
-func TestResolveNeighborFallback(t *testing.T) {
+// neighborIn is the MAC neighLookup hands out for an entry in state whose MAC is mac.
+func neighborIn(state nudState, mac net.HardwareAddr) net.HardwareAddr {
+	if !state.usable() {
+		return nil
+	}
+
+	return mac
+}
+
+// The outcome of a gateway that never becomes REACHABLE, by the states the kernel goes
+// through once it was kicked. Only a gateway the kernel was seen asking can be silent.
+func TestResolveNeighborTellsSilenceFromNotAsking(t *testing.T) {
 	mac := net.HardwareAddr{0, 1, 2, 3, 4, 5}
 
-	for _, state := range []neighState{neighMissing, neighStale, neighReachable} {
+	type reading struct {
+		since time.Duration // since the kick.
+		state nudState
+	}
+
+	for _, c := range []struct {
+		name   string
+		before nudState
+		after  []reading
+		want   error // nil when the MAC the kernel still has is used.
+		kick   error
+	}{
+		{
+			name: "no answer", before: unix.NUD_NONE,
+			after: []reading{{0, unix.NUD_INCOMPLETE}}, want: errGatewayUnresolved,
+		},
+		{
+			name: "the kick failed, but other traffic made the kernel ask", before: unix.NUD_NONE,
+			after: []reading{{0, unix.NUD_INCOMPLETE}}, want: errGatewayUnresolved,
+			kick: unix.EPERM,
+		},
+		{
+			name: "the kick failed while the kernel was asking already", before: unix.NUD_INCOMPLETE,
+			after: []reading{{0, unix.NUD_INCOMPLETE}}, want: errGatewayUnresolved,
+			kick: unix.EPERM,
+		},
+		{
+			name: "no answer, asked again after an earlier failure", before: unix.NUD_FAILED,
+			after: []reading{{0, unix.NUD_INCOMPLETE}},
+			want:  errGatewayUnresolved,
+		},
+		{
+			name: "an earlier question is over by the kick", before: unix.NUD_INCOMPLETE,
+			after: []reading{{0, unix.NUD_NONE}},
+			want:  errGatewayUnresolved,
+		},
+		{
+			name: "the question is over before the first poll", before: unix.NUD_NONE,
+			after: []reading{{0, unix.NUD_INCOMPLETE}, {time.Millisecond, unix.NUD_FAILED}},
+			want:  errGatewayUnresolved,
+		},
+		{
+			name: "the kernel drops the entry while asking", before: unix.NUD_NONE,
+			after: []reading{{0, unix.NUD_INCOMPLETE}, {100 * time.Millisecond, unix.NUD_NONE}},
+			want:  errGatewayUnresolved,
+		},
+		{
+			name: "a known gateway stops answering", before: unix.NUD_DELAY,
+			after: []reading{
+				{0, unix.NUD_DELAY},
+				{100 * time.Millisecond, unix.NUD_PROBE},
+				{300 * time.Millisecond, unix.NUD_FAILED},
+			},
+			want: errGatewayUnresolved,
+		},
+		{
+			name: "a known gateway, unconfirmed", before: unix.NUD_STALE,
+			after: []reading{{0, unix.NUD_DELAY}}, want: nil,
+		},
+		{
+			name: "a known gateway, asked again", before: unix.NUD_STALE,
+			after: []reading{{0, unix.NUD_PROBE}}, want: nil,
+		},
+		{
+			name: "nothing to resolve", before: unix.NUD_NONE,
+			after: []reading{{0, unix.NUD_NONE}}, want: errGatewayUnasked,
+		},
+		{
+			name: "a link without ARP", before: unix.NUD_NONE,
+			after: []reading{{0, unix.NUD_NOARP}}, want: errGatewayUnasked,
+		},
+		{
+			name: "a failure left from earlier", before: unix.NUD_FAILED,
+			after: []reading{{0, unix.NUD_FAILED}},
+			want:  errGatewayUnasked,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var kicked time.Time
+
+				got, err := resolveNeighbor(t.Context(),
+					func(context.Context) (net.HardwareAddr, nudState, error) {
+						state := c.before
+
+						if !kicked.IsZero() {
+							for _, r := range c.after {
+								if time.Since(kicked) >= r.since {
+									state = r.state
+								}
+							}
+						}
+
+						return neighborIn(state, mac), state, nil
+					},
+					func(context.Context) error {
+						kicked = time.Now()
+
+						return c.kick
+					},
+				)
+				if !errors.Is(err, c.want) {
+					t.Fatalf("error = %v, want %v", err, c.want)
+				}
+
+				if c.want == nil && !bytes.Equal(got, mac) {
+					t.Fatalf("MAC = %s, want the kernel's %s", got, mac)
+				}
+			})
+		})
+	}
+}
+
+// A confirmed entry is used at once, without a kick.
+func TestResolveNeighborUsesAConfirmedEntry(t *testing.T) {
+	mac := net.HardwareAddr{0, 1, 2, 3, 4, 5}
+
+	for _, state := range []nudState{unix.NUD_REACHABLE, unix.NUD_PERMANENT} {
 		got, err := resolveNeighbor(t.Context(),
-			func(context.Context) (net.HardwareAddr, neighState, error) { return mac, state, nil },
-			func(context.Context) error { return nil },
+			func(context.Context) (net.HardwareAddr, nudState, error) { return mac, state, nil },
+			func(context.Context) error {
+				t.Errorf("state %#x: kicked a confirmed gateway", state)
+
+				return nil
+			},
 		)
-		if state == neighMissing {
-			if !errors.Is(err, errGatewayUnresolved) {
-				t.Fatalf("missing neighbor: error=%v, want unresolved", err)
-			}
-		} else if err != nil || !bytes.Equal(got, mac) {
-			t.Fatalf("usable neighbor: MAC=%s error=%v", got, err)
+		if err != nil || !bytes.Equal(got, mac) {
+			t.Errorf("state %#x: MAC=%s error=%v, want %s", state, got, err, mac)
 		}
 	}
 }
 
 // The neighbor socket runs out at the same instant as the context, and either timer can
-// win. A poll cut off by it is the gateway's silence whichever did, not a lookup error.
+// win. Once the gateway was asked, a poll cut off by it is the gateway's silence whichever
+// did, not a lookup error.
 func TestResolveNeighborLookupTimeoutIsNotAnError(t *testing.T) {
 	for range 200 {
 		synctest.Test(t, func(t *testing.T) {
-			kicked := false
+			kicked, polled := false, false
 
 			_, err := resolveNeighbor(t.Context(),
-				func(ctx context.Context) (net.HardwareAddr, neighState, error) {
+				func(ctx context.Context) (net.HardwareAddr, nudState, error) {
 					if !kicked {
-						return nil, neighMissing, nil
+						return nil, unix.NUD_NONE, nil
+					}
+
+					if !polled {
+						polled = true
+
+						return nil, unix.NUD_INCOMPLETE, nil
 					}
 
 					deadline, _ := ctx.Deadline()
 					<-time.After(time.Until(deadline))
 
-					return nil, neighMissing, os.ErrDeadlineExceeded
+					return nil, unix.NUD_NONE, os.ErrDeadlineExceeded
 				},
 				func(context.Context) error {
 					kicked = true
@@ -288,12 +446,12 @@ func TestResolveNeighborPropagatesLookupError(t *testing.T) {
 				asked := false
 
 				_, err := resolveNeighbor(t.Context(),
-					func(ctx context.Context) (net.HardwareAddr, neighState, error) {
+					func(ctx context.Context) (net.HardwareAddr, nudState, error) {
 						if asked != c.asked {
-							return nil, neighMissing, nil
+							return nil, unix.NUD_NONE, nil
 						}
 
-						return nil, neighMissing, c.fail(ctx)
+						return nil, unix.NUD_NONE, c.fail(ctx)
 					},
 					func(context.Context) error {
 						asked = true
@@ -320,17 +478,19 @@ func TestResolveNeighborUnaskedGatewayIsNotSilent(t *testing.T) {
 
 	for _, c := range []struct {
 		name  string
-		state neighState
+		state nudState
 		want  error
 	}{
-		{"no entry", neighMissing, unix.EPERM},
-		{"stale entry", neighStale, nil},
+		{"no entry", unix.NUD_NONE, unix.EPERM},
+		{"stale entry", unix.NUD_STALE, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				got, err := resolveNeighbor(
 					t.Context(),
-					func(context.Context) (net.HardwareAddr, neighState, error) { return mac, c.state, nil },
+					func(context.Context) (net.HardwareAddr, nudState, error) {
+						return neighborIn(c.state, mac), c.state, nil
+					},
 					func(context.Context) error { return unix.EPERM },
 				)
 				if !errors.Is(err, c.want) || errors.Is(err, errGatewayUnresolved) {

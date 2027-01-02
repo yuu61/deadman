@@ -46,7 +46,7 @@ var errGatewayUnresolved = errors.New("nexthop: gateway did not answer neighbor 
 type linkTransport interface {
 	// resolveGateway returns the link-layer address of nexthop as reached out
 	// iface, consulting (and if needed populating) the OS neighbor cache. A gateway that
-	// never answers is errGatewayUnresolved.
+	// was asked and did not answer is errGatewayUnresolved.
 	resolveGateway(
 		ctx context.Context,
 		iface *net.Interface,

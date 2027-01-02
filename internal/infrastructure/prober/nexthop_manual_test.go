@@ -73,7 +73,7 @@ func TestNeighLookupMatchesKernel(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if st == neighMissing {
+			if got == nil {
 				t.Fatalf(
 					"neighLookup(%d, %s) found nothing; kernel has lladdr %s",
 					ifi.Index,
@@ -86,16 +86,15 @@ func TestNeighLookupMatchesKernel(t *testing.T) {
 				t.Fatalf("neighLookup MAC = %s, kernel = %s", got, mac)
 			}
 
-			// A REACHABLE/PERMANENT kernel entry must be reported neighReachable, and any
-			// other usable one neighStale.
+			// Only a REACHABLE/PERMANENT kernel entry is a confirmed one.
 			state := lastField(string(out), ip.String())
 
 			want := state == "REACHABLE" || state == "PERMANENT"
-			if (st == neighReachable) != want {
-				t.Errorf("neighLookup state = %d for a %s neighbor", st, state)
+			if st.confirmed() != want {
+				t.Errorf("neighLookup state = %#x for a %s neighbor", st, state)
 			}
 
-			t.Logf("neighLookup(%s on %s) = %s state=%d — matches the kernel neighbor table",
+			t.Logf("neighLookup(%s on %s) = %s state=%#x — matches the kernel neighbor table",
 				ip, dev, got, st)
 		})
 	}
@@ -419,6 +418,62 @@ func TestNexthopDownEgressAfterLossIsUnknown(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestNexthopUnaskedGatewayIsUnknown has gateways that answer, or would, but that the kernel
+// never sends an ARP or NDP request to: it has a route of the gateway's own address through
+// another router, or an egress that resolves nothing. The kick succeeds all the same, and
+// what was not asked was not silent.
+func TestNexthopUnaskedGatewayIsUnknown(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+
+	requireIP(t)
+
+	for _, c := range []struct {
+		name    string
+		gateway string
+		setup   [][]string
+	}{
+		{"routed through another router", "10.123.45.3", [][]string{
+			{"route", "add", "10.123.45.3/32", "via", nhPeerIP},
+		}},
+		{"routed through another router (IPv6)", "2001:db8:dead::3", [][]string{
+			{"-6", "route", "add", "2001:db8:dead::3/128", "via", nhPeerIP6},
+		}},
+		{"egress without ARP", nhPeerIP, [][]string{
+			{"link", "set", nhVeth, "arp", "off"},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			setupNexthopTopology(t)
+			runIP(t, "netns", "exec", nhNetns,
+				"ip", "addr", "add", "10.123.45.3/24", "dev", nhVethP)
+			runIP(t, "netns", "exec", nhNetns,
+				"ip", "-6", "addr", "add", "2001:db8:dead::3/64", "dev", nhVethP, "nodad")
+
+			for _, args := range c.setup {
+				runIP(t, args...)
+			}
+
+			p, err := New(compiled(t, probe.Spec{
+				Addr: c.gateway,
+				Params: probe.Nexthop{
+					Source: probe.SourceInterface(nhVeth), Gateway: netip.MustParseAddr(c.gateway),
+				},
+			}), "row#1")
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			for round := range 3 {
+				if res := p.Send(t.Context()); res.Code != probe.Unavailable {
+					t.Errorf("round %d: Code = %v, want Unavailable", round+1, res.Code)
+				}
+			}
+		})
 	}
 }
 

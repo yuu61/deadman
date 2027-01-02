@@ -23,23 +23,23 @@ func neighLookup(
 	ctx context.Context,
 	ifindex int,
 	ip net.IP,
-) (net.HardwareAddr, neighState, error) {
+) (net.HardwareAddr, nudState, error) {
 	ctx, cancel := context.WithTimeout(ctx, neighborResolveTimeout)
 	defer cancel()
 
 	err := ctx.Err()
 	if err != nil {
-		return nil, neighMissing, err
+		return nil, unix.NUD_NONE, err
 	}
 
 	request, family, err := neighborRequest(ifindex, ip)
 	if err != nil {
-		return nil, neighMissing, err
+		return nil, unix.NUD_NONE, err
 	}
 
 	f, err := neighborSocket(ctx)
 	if err != nil {
-		return nil, neighMissing, err
+		return nil, unix.NUD_NONE, err
 	}
 	defer func() { discard(f.Close()) }()
 
@@ -49,11 +49,11 @@ func neighLookup(
 	raw, err := neighborQuery(f, request)
 
 	if ctx.Err() != nil {
-		return nil, neighMissing, ctx.Err()
+		return nil, unix.NUD_NONE, ctx.Err()
 	}
 
 	if err != nil {
-		return nil, neighMissing, err
+		return nil, unix.NUD_NONE, err
 	}
 
 	return neighborReply(raw, family, ifindex, ip)
@@ -166,25 +166,25 @@ func neighborReply(
 	raw []byte,
 	family, ifindex int,
 	ip net.IP,
-) (net.HardwareAddr, neighState, error) {
+) (net.HardwareAddr, nudState, error) {
 	msgs, err := syscall.ParseNetlinkMessage(raw)
 	if err != nil {
-		return nil, neighMissing, fmt.Errorf("parse the neighbor reply: %w", err)
+		return nil, unix.NUD_NONE, fmt.Errorf("parse the neighbor reply: %w", err)
 	}
 
 	for i := range msgs {
 		m := &msgs[i]
 		if m.Header.Seq != 1 {
-			return nil, neighMissing, errors.New("unexpected neighbor netlink sequence")
+			return nil, unix.NUD_NONE, errors.New("unexpected neighbor netlink sequence")
 		}
 
 		if m.Header.Type == unix.NLMSG_ERROR {
 			err = neighborError(m.Data)
 			if errors.Is(err, unix.ENOENT) {
-				return nil, neighMissing, nil
+				return nil, unix.NUD_NONE, nil
 			}
 
-			return nil, neighMissing, err
+			return nil, unix.NUD_NONE, err
 		}
 
 		if m.Header.Type == unix.RTM_NEWNEIGH {
@@ -194,7 +194,7 @@ func neighborReply(
 		}
 	}
 
-	return nil, neighMissing, errors.New("missing neighbor netlink response")
+	return nil, unix.NUD_NONE, errors.New("missing neighbor netlink response")
 }
 
 func neighborError(data []byte) error {
