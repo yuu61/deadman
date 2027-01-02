@@ -22,12 +22,34 @@ func (m Model) View() tea.View {
 	return v
 }
 
-// screen renders the entire screen.
+// screen renders the entire screen, cut at the edges of the terminal: one can be smaller than
+// what the layout can shrink to.
 func (m Model) screen() string {
 	if m.width <= 0 {
 		return ""
 	}
 
+	// When the terminal is shorter than the fixed header itself (height <
+	// fixedHeaderLines), keep only the first m.height lines so Bubble Tea's top-drop
+	// can never push the title off-screen. The scroll math keeps the content within
+	// height whenever there is room for a data row, so this is a no-op there.
+	lines := strings.Split(m.fullScreen(), "\n")
+	if m.height > 0 && len(lines) > m.height {
+		lines = lines[:m.height]
+	}
+
+	// Clamp every line, including titles and single-column rows. Their
+	// fixed content may exceed the width of a small terminal.
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, m.width, "")
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// fullScreen renders the screen as the layout sized it, before screen cuts it. A line or a
+// column too many shows only here, which is where the tests look for one (see checkLayout).
+func (m Model) fullScreen() string {
 	var sb strings.Builder
 	sb.WriteString(m.centerTitle()) // line 0: centered program name.
 	sb.WriteByte('\n')
@@ -56,24 +78,7 @@ func (m Model) screen() string {
 
 	// Remove the final line terminator while preserving explicitly requested blank
 	// rows at the end of the list, keeping the row-window math exact.
-	out := strings.TrimSuffix(sb.String(), "\n")
-
-	// When the terminal is shorter than the fixed header itself (height <
-	// fixedHeaderLines), keep only the first m.height lines so Bubble Tea's top-drop
-	// can never push the title off-screen. The scroll math keeps the content within
-	// height whenever there is room for a data row, so this is a no-op there.
-	lines := strings.Split(out, "\n")
-	if m.height > 0 && len(lines) > m.height {
-		lines = lines[:m.height]
-	}
-
-	// Clamp every line, including titles and single-column rows. Their
-	// fixed content may exceed the width of a small terminal.
-	for i, line := range lines {
-		lines[i] = ansi.Truncate(line, m.width, "")
-	}
-
-	return strings.Join(lines, "\n")
+	return strings.TrimSuffix(sb.String(), "\n")
 }
 
 // renderTable shares the same headers, row rendering and scroll window for
@@ -420,10 +425,8 @@ func joinColumns(blocks [][]string) string {
 // text as the renderer does, whatever the locale (go-runewidth widens ambiguous characters
 // in a CJK one, so columns measured with it shift), and leave the SGR escapes
 // styleBold/styleFail/rttStyle/styleMark add uncounted and uncut.
-// Cells are normally <= w (effectiveCols budgets the result bar), but a long-uptime
-// SNT/FAIL count can widen the stats past their fixed header budget; the over-width
-// branch then trims the cell from the right (cutting the result bar's oldest glyphs,
-// the least-important content) so the following column never shifts.
+// A name or an address can be longer than its column, and the description of a #pane longer
+// than the column of the split it heads; it is cut, so the following column never shifts.
 func padCell(s string, w int) string {
 	switch sw := lipgloss.Width(s); {
 	case sw > w:

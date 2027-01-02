@@ -52,8 +52,6 @@ func TestExplicitSplitPositions(t *testing.T) {
 			}
 		}
 	}
-
-	assertNoLineExceedsWidth(t, out, m.width)
 }
 
 func TestGuideCountDoesNotLimitSplitCount(t *testing.T) {
@@ -158,8 +156,6 @@ func TestFewerColumnsStackWholeSections(t *testing.T) {
 			t.Errorf("description %s is not at the top of column %d: %q", label, column+1, out)
 		}
 	}
-
-	assertNoLineExceedsWidth(t, out, width)
 }
 
 func TestSplitDescriptionsWithoutSplitting(t *testing.T) {

@@ -19,9 +19,10 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-// drive renders the model after applying a sequence of messages. An answer is delivered
-// through the session (see program.answer); a reload is applied at once, its reread run in
-// place; the commands any other message returns run in the model's program.
+// drive renders the model after applying a sequence of messages, and checks that its layout
+// fits the terminal (see checkLayout). An answer is delivered through the session (see
+// program.answer); a reload is applied at once, its reread run in place; the commands any
+// other message returns run in the model's program.
 func drive(t *testing.T, m Model, msgs ...tea.Msg) (Model, string) {
 	t.Helper()
 
@@ -45,7 +46,35 @@ func drive(t *testing.T, m Model, msgs ...tea.Msg) (Model, string) {
 		}
 	}
 
+	checkLayout(t, m)
+
 	return m, m.screen()
+}
+
+// checkLayout fails if the screen was laid out larger than the terminal it is for. screen cuts
+// whatever is, so a check of what it returns would pass. A terminal smaller than the fixed
+// header, or than one column of the table, leaves the layout nothing to fit; and the lines
+// above the table hold text of any length, which is for screen to cut.
+func checkLayout(t *testing.T, m Model) {
+	t.Helper()
+
+	if m.width <= 0 {
+		return
+	}
+
+	header := m.fixedHeaderLines()
+	lines := strings.Split(m.fullScreen(), "\n")
+
+	if m.height >= header && len(lines) > m.height {
+		t.Errorf("%dx%d: the layout takes %d lines", m.width, m.height, len(lines))
+	}
+
+	if m.width < m.minColumnWidth() {
+		return
+	}
+
+	table := lines[header-1:] // the last line of the fixed header is the table's own.
+	assertNoLineExceedsWidth(t, strings.Join(table, "\n"), m.width)
 }
 
 // fillWideCounts fills every target's history with full successes and forces 6-digit
@@ -1159,15 +1188,6 @@ func TestViewportNoRoomForRows(t *testing.T) {
 
 	_, out := drive(t, m, tea.WindowSizeMsg{Width: 120, Height: hl})
 
-	if lines := strings.Count(out, "\n") + 1; lines > hl {
-		t.Errorf(
-			"height==fixedHeaderLines(%d): rendered %d lines (overflow)\n---\n%s",
-			hl,
-			lines,
-			out,
-		)
-	}
-
 	if !strings.Contains(out, "Dead Man") || !strings.Contains(out, "HOSTNAME") {
 		t.Errorf("the fixed header must stay fully on screen at the boundary\n---\n%s", out)
 	}
@@ -1177,22 +1197,18 @@ func TestViewportNoRoomForRows(t *testing.T) {
 	}
 }
 
-// The whole point of the viewport: View must never emit more lines than the
-// terminal has, so the fixed header is never pushed off-screen. Bubble Tea's
-// renderer truncates each line to the terminal width (it does not wrap), so one
-// logical line is one screen row regardless of width — making this logical line
-// count a valid physical-overflow check at any width, narrow or wide. Height 5
+// The whole point of the viewport: the layout must never take more lines than the
+// terminal has, which drive checks, so none is cut off. Bubble Tea's renderer truncates
+// each line to the terminal width (it does not wrap), so one logical line is one screen
+// row regardless of width — making the count of logical lines a valid physical-overflow
+// check at any width, narrow or wide. Height 5
 // is the boundary == fixedHeaderLines (no warnings); the rest leave room for rows.
 func TestViewFitsTerminalHeight(t *testing.T) {
 	m := newModel(t, manySpecs(50), testOptions{Scale: 10})
 
 	for _, width := range []int{80, 120, 200} {
 		for _, height := range []int{5, 10, 12, 20, 25, 100} {
-			_, out := drive(t, m, tea.WindowSizeMsg{Width: width, Height: height})
-
-			if lines := strings.Count(out, "\n") + 1; lines > height {
-				t.Errorf("%dx%d: rendered %d lines (overflow)\n---\n%s", width, height, lines, out)
-			}
+			drive(t, m, tea.WindowSizeMsg{Width: width, Height: height})
 		}
 	}
 

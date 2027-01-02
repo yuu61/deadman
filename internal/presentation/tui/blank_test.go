@@ -96,8 +96,6 @@ func TestTwoColumnBlankRows(t *testing.T) {
 		lines[start+1] != blank+colGutter+blank {
 		t.Fatalf("want each column's target followed by a blank: %q", out)
 	}
-
-	assertNoLineExceedsWidth(t, out, m.width)
 }
 
 func TestViewReloadsSeparatorBlank(t *testing.T) {

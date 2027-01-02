@@ -231,23 +231,14 @@ func TestTwoColumnArrowAbsoluteIndex(t *testing.T) {
 	}
 }
 
-// The multi-column render must never emit more physical lines than the terminal
-// height, at any width (including widths where the request is clamped to 1).
+// The multi-column layout must never take more physical lines than the terminal
+// height, at any width (including widths where the request is clamped to 1). drive checks it.
 func TestTwoColumnFitsTerminalHeight(t *testing.T) {
 	m := newModel(t, manySpecs(60), testOptions{Scale: 10, Cols: 3})
 
 	for _, width := range []int{80, 120, 160, 220, 320} {
 		for _, height := range []int{5, 10, 20, 40} {
-			_, out := drive(t, m, tea.WindowSizeMsg{Width: width, Height: height})
-			if lines := strings.Count(out, "\n") + 1; lines > height {
-				t.Errorf(
-					"%dx%d cols=3: rendered %d lines (overflow)\n---\n%s",
-					width,
-					height,
-					lines,
-					out,
-				)
-			}
+			drive(t, m, tea.WindowSizeMsg{Width: width, Height: height})
 		}
 	}
 }
@@ -349,8 +340,6 @@ func TestTwoColumnSeparatorRenders(t *testing.T) {
 			)
 		}
 	}
-
-	assertNoLineExceedsWidth(t, out, 200)
 }
 
 // padCell fits a styled string to exactly w display columns: it pads when short and
@@ -371,24 +360,29 @@ func TestPadCellFitsWidth(t *testing.T) {
 	}
 }
 
-// A long-uptime SNT/FAIL count widens the stats cell past its fixed header budget;
-// combined with a full result bar that overflows the per-column width. padCell must
-// truncate so no rendered line exceeds the terminal width (which would make Bubble
-// Tea clip the rightmost column).
+// The description of a #pane can be longer than its column. padCell must cut it there, or it
+// would push the column beside it over, and that one past the edge of the terminal.
 func TestTwoColumnOverWideCellTruncated(t *testing.T) {
-	const width = 160
+	const width = 300
 
-	opts := testOptions{Scale: 10, Cols: 2, Columns: map[string]bool{"MIN": false, "MAX": false}}
+	m := newModel(t, []config.Line{
+		config.ColumnBreak{Label: strings.Repeat("ルーター LAN ", 40)},
+		config.Target{Name: "left", Addr: "192.0.2.1", Params: probe.Direct{}},
+		config.ColumnBreak{Label: "WAN"},
+		config.Target{Name: "right", Addr: "192.0.2.2", Params: probe.Direct{}},
+	}, testOptions{Cols: 2})
 
-	m := newModel(t, manySpecs(12), opts)
+	m, out := drive(t, m, tea.WindowSizeMsg{Width: width, Height: 40})
+	if m.effectiveCols() != 2 {
+		t.Fatalf("precondition: want 2 columns, got %d", m.effectiveCols())
+	}
 
-	m, _ = drive(t, m, tea.WindowSizeMsg{Width: width, Height: 40})
-
-	// Fill each target's history (so the result bar is full) and force a 6-digit
-	// SNT/FAIL, which makes the stats cell wider than its 5-column header budget.
-	fillWideCounts(m)
-
-	assertNoLineExceedsWidth(t, m.screen(), width)
+	before, _, found := strings.Cut(lineWith(out, "ルーター LAN"), "WAN")
+	if want := m.colContentWidth() + colGutterWidth + len(rear); !found ||
+		lipgloss.Width(before) != want {
+		t.Errorf("the second description starts at cell %d, want %d\n%s",
+			lipgloss.Width(before), want, out)
+	}
 }
 
 // Requesting more columns than there are rows must not open a phantom header-only

@@ -93,7 +93,7 @@ func TestBuildVisible(t *testing.T) {
 // single-column layout (no padCell safety net) that previously pushed the row past the
 // terminal width, so Bubble Tea clipped the oldest result glyph and bar-starts went
 // ragged. After the dynamic stat-width sizing, a layout recompute keeps every row at or
-// under the terminal width.
+// under the terminal width, which drive checks.
 func TestSingleColumnWideCountKeepsRowWidth(t *testing.T) {
 	const width = 120
 
@@ -106,8 +106,7 @@ func TestSingleColumnWideCountKeepsRowWidth(t *testing.T) {
 
 	// A layout recompute (a resize here; in the app, every probe result) picks up the
 	// widened stat columns and shrinks the result bar to keep the row aligned.
-	_, out := drive(t, m, tea.WindowSizeMsg{Width: width, Height: 40})
-	assertNoLineExceedsWidth(t, out, width)
+	drive(t, m, tea.WindowSizeMsg{Width: width, Height: 40})
 }
 
 // LOSS rounds, but a row that lost any probe never shows 0% beside a non-zero FAIL, and
