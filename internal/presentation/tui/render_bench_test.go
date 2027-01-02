@@ -219,7 +219,9 @@ func newAsyncRound(
 		Wait:       noWait,
 	})
 
-	session, loaded, err := svc.Open(b.Context(), o.Async)
+	session, loaded, err := svc.Open(b.Context(), monitoring.Pace{
+		Async: o.Async, Interval: monitoring.DefaultInterval,
+	})
 	if err != nil {
 		b.Fatal(err)
 	}

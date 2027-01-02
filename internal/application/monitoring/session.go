@@ -9,8 +9,8 @@ import (
 )
 
 const (
+	// probeInterval is between a sequential round's result and its next probe.
 	probeInterval = 50 * time.Millisecond
-	roundInterval = time.Second
 	// Allow a canceled SNMP request and its independent cleanup deadline to finish.
 	shutdownTimeout = 3 * time.Second
 )
@@ -46,7 +46,7 @@ type Session struct {
 	stop         context.CancelFunc
 	work         sessionWork
 	ports        sessionPorts
-	async        bool
+	pace         Pace
 	gen          *generation
 	reloadID     int // the latest reload request; only its result is applied.
 	answered     int // the latest reload request whose result was handled.
@@ -73,7 +73,7 @@ func newSession(
 	ports sessionPorts,
 	rows []entry,
 	lines []Line,
-	async bool,
+	pace Pace,
 ) *Session {
 	parent, stop := context.WithCancel(ctx)
 
@@ -82,7 +82,7 @@ func newSession(
 	}
 
 	s := &Session{
-		parent: parent, stop: stop, ports: ports, async: async,
+		parent: parent, stop: stop, ports: ports, pace: pace,
 		work: sessionWork{done: make(chan struct{})},
 	}
 	s.adopt(newGeneration(parent, &s.work, 0, rows, lines))
@@ -119,7 +119,7 @@ func newGeneration(
 func (s *Session) Close() { s.work.close(s.stop, shutdownTimeout) }
 
 // Async reports whether the targets are probed in parallel rather than one by one.
-func (s *Session) Async() bool { return s.async }
+func (s *Session) Async() bool { return s.pace.Async }
 
 // Table returns one detached read model in config order, including static lines. Readers
 // may change their copies without changing the session or its adapters.
@@ -356,10 +356,10 @@ func (s *Session) startRound(now time.Time) []Task {
 	clear(s.gen.inflight)
 
 	if len(s.gen.rows) == 0 {
-		return []Task{s.after(roundInterval, roundStart{generation: s.gen.id})}
+		return []Task{s.after(s.pace.Interval, roundStart{generation: s.gen.id})}
 	}
 
-	if !s.async {
+	if !s.pace.Async {
 		return []Task{s.scheduleProbe(0, 0)}
 	}
 
@@ -387,7 +387,7 @@ func (s *Session) markInflight(index int) {
 }
 
 func (s *Session) advance(index int, now time.Time) ([]Task, bool) {
-	if next := index + 1; !s.async && next < len(s.gen.rows) {
+	if next := index + 1; !s.pace.Async && next < len(s.gen.rows) {
 		return []Task{s.scheduleProbe(next, probeInterval)}, false
 	}
 
@@ -395,9 +395,9 @@ func (s *Session) advance(index int, now time.Time) ([]Task, bool) {
 		return nil, false
 	}
 
-	delay := roundInterval
-	if s.async {
-		delay = max(roundInterval-now.Sub(s.gen.roundStart), 0)
+	delay := s.pace.Interval
+	if s.pace.Async {
+		delay = max(s.pace.Interval-now.Sub(s.gen.roundStart), 0)
 	}
 
 	return []Task{s.after(delay, roundStart{generation: s.gen.id})}, true

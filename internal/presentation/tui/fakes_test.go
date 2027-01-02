@@ -388,7 +388,9 @@ func checkArranged(t *testing.T, m Model, msg tea.Msg) {
 func idleModel(t *testing.T, svc *monitoring.Service, o testOptions) Model {
 	t.Helper()
 
-	session, loaded, err := svc.Open(t.Context(), o.Async)
+	session, loaded, err := svc.Open(t.Context(), monitoring.Pace{
+		Async: o.Async, Interval: monitoring.DefaultInterval,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/colorprofile"
 
@@ -29,7 +30,7 @@ func TestHelpListsEachOptionOnce(t *testing.T) {
 	help := helpText()
 
 	for _, want := range []string{
-		"-s, --scale N ", "-a, --async-mode ", "-b, --blink-arrow ", "-l, --logging DIR ",
+		"-s, --scale N ", "-a, --async-mode ", "-i, --interval SEC ", "-b, --blink-arrow ", "-l, --logging DIR ",
 		"-c, --split N ", "-g, --glyph MODE ", "    --check ", "    --format ", "-w, --write ",
 	} {
 		if n := strings.Count(help, want); n != 1 {
@@ -52,7 +53,7 @@ func TestParseArgsSingleDashLongForms(t *testing.T) {
 	}
 
 	want := []config.Setting{config.Scale(5), config.Split(2)}
-	if !slices.Equal(args.Display, want) || !args.Async || args.LogDir != "logs" {
+	if !slices.Equal(args.Display, want) || !args.Pace.Async || args.LogDir != "logs" {
 		t.Errorf("parseArgs = %+v, want scale 5, split 2, async and logs", args)
 	}
 }
@@ -77,8 +78,8 @@ func TestParseArgsAsync(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if args.Async != c.async {
-				t.Errorf("Async = %v, want %v", args.Async, c.async)
+			if args.Pace.Async != c.async {
+				t.Errorf("Async = %v, want %v", args.Pace.Async, c.async)
 			}
 
 			if args.ConfigPath != c.path {
@@ -104,6 +105,37 @@ func TestParseArgsScaleBlinkLog(t *testing.T) {
 
 	if args.LogDir != "logs" {
 		t.Errorf("LogDir = %q, want logs", args.LogDir)
+	}
+}
+
+// -i gives the time between rounds in seconds, once a second unless it is given; one that
+// cannot be used is a usage error.
+func TestParseArgsInterval(t *testing.T) {
+	for args, want := range map[string]time.Duration{
+		"deadman.conf":                     time.Second,
+		"-i 10 deadman.conf":               10 * time.Second,
+		"deadman.conf --interval 0.5 -a":   500 * time.Millisecond,
+		"deadman.conf -i 0.1":              100 * time.Millisecond,
+		"deadman.conf --interval=3600":     time.Hour,
+		"deadman.conf -i 5 --interval 2.5": 2500 * time.Millisecond,
+	} {
+		got, err := parseArgs(strings.Fields(args))
+		if err != nil || got.Pace.Interval != want {
+			t.Errorf(
+				"parseArgs(%q) = %v, %v; want the interval %v",
+				args,
+				got.Pace.Interval,
+				err,
+				want,
+			)
+		}
+	}
+
+	for _, value := range []string{"0", "0.099", "-1", "3601", "1e300", "nan", "inf", "1s", ""} {
+		_, err := parseArgs([]string{"deadman.conf", "-i", value})
+		if err == nil || !strings.Contains(err.Error(), "flag -i") {
+			t.Errorf("-i %q: error = %v, want one about -i", value, err)
+		}
 	}
 }
 
@@ -155,7 +187,7 @@ func TestParseArgsTerminatorAndFlagValues(t *testing.T) {
 				t.Fatalf("path=%q log=%q, want %q/%q", got.ConfigPath, got.LogDir, tc.path, tc.log)
 			}
 
-			if tc.log == "--" && !got.Async {
+			if tc.log == "--" && !got.Pace.Async {
 				t.Fatal("a flag value ended option parsing")
 			}
 		})

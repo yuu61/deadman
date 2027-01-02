@@ -46,7 +46,10 @@ func TestNewServiceWiresRealAdapters(t *testing.T) {
 		t.Fatal("newService without a log directory returned a LogWriter")
 	}
 
-	session, loaded, err := svc.Open(t.Context(), false)
+	session, loaded, err := svc.Open(
+		t.Context(),
+		monitoring.Pace{Interval: monitoring.DefaultInterval},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +121,7 @@ func TestNewServiceOpenMissingConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.conf")
 	svc, _ := newService(path, "")
 
-	s, _, err := svc.Open(t.Context(), false)
+	s, _, err := svc.Open(t.Context(), monitoring.Pace{Interval: monitoring.DefaultInterval})
 	if err == nil || s != nil || !strings.Contains(err.Error(), "missing.conf") {
 		t.Errorf("Open of a missing config = %v, %v; want the open error and no session", s, err)
 	}
@@ -250,7 +253,8 @@ func recordThrough(t *testing.T, ports monitoring.Ports, res probe.Result) monit
 	ports.NewPinger = func(probe.Plan, string) (probe.Pinger, error) { return fixedPinger{res}, nil }
 	ports.Wait = func(ctx context.Context, _ time.Duration) bool { return ctx.Err() == nil }
 
-	s, _, err := monitoring.NewService(ports).Open(t.Context(), false)
+	s, _, err := monitoring.NewService(ports).
+		Open(t.Context(), monitoring.Pace{Interval: monitoring.DefaultInterval})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +326,10 @@ func TestStaticMistakesAreRejectedWithTheirReason(t *testing.T) {
 	} {
 		svc, _ := newService(writeConfig(t, line+"\n"), "")
 
-		session, _, err := svc.Open(t.Context(), false)
+		session, _, err := svc.Open(
+			t.Context(),
+			monitoring.Pace{Interval: monitoring.DefaultInterval},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -352,7 +359,10 @@ func TestTCPConfigBuildsWithBothFamilies(t *testing.T) {
 	} {
 		svc, _ := newService(writeConfig(t, "dns "+c.address+" probe=tcp port=53"+c.attrs+"\n"), "")
 
-		session, _, err := svc.Open(t.Context(), false)
+		session, _, err := svc.Open(
+			t.Context(),
+			monitoring.Pace{Interval: monitoring.DefaultInterval},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -379,7 +389,7 @@ func TestZonedSourceIsAnAddress(t *testing.T) {
 		"",
 	)
 
-	session, _, err := svc.Open(t.Context(), false)
+	session, _, err := svc.Open(t.Context(), monitoring.Pace{Interval: monitoring.DefaultInterval})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +408,7 @@ func TestMappedTargetIsProbedAsIPv4(t *testing.T) {
 		"",
 	)
 
-	session, _, err := svc.Open(t.Context(), false)
+	session, _, err := svc.Open(t.Context(), monitoring.Pace{Interval: monitoring.DefaultInterval})
 	if err != nil {
 		t.Fatal(err)
 	}
