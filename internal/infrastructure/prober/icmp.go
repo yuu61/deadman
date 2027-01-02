@@ -14,16 +14,6 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-// icmpTimeout is how long a direct or forced echo waits for its reply, counted from when
-// it is sent, as ping's -W counts it. resolveTimeout bounds the name lookup before it on
-// its own budget, so a slow resolver never shortens the wait into a loss the target did
-// not cause; a lookup that runs out observed nothing. (The forced probe's gateway lookup
-// has its own bound, neighborResolveTimeout.)
-const (
-	icmpTimeout    = 1 * time.Second
-	resolveTimeout = 1 * time.Second
-)
-
 // icmpPinger sends a native direct ICMP echo; how is each platform's Send
 // (icmp_linux.go, icmp_other.go). The probe.Direct->pinger wiring test
 // (resolve_family_test.go) holds on both.
@@ -33,15 +23,17 @@ type icmpPinger struct {
 	network    string // LookupNetIP network, fixed by resolve_family=.
 	privileged bool
 	echo       probe.EchoOptions
+	timeout    time.Duration // the wait for the reply, counted from the send, as ping's -W.
 }
 
-func newICMPPinger(dest probe.Destination, d probe.Direct) probe.Pinger {
+func newICMPPinger(dest probe.Destination, d probe.Direct) *icmpPinger {
 	return &icmpPinger{
 		dest:       dest,
 		source:     d.Source,
 		network:    resolveNetwork(d.Family),
 		privileged: useICMPPrivileged(),
 		echo:       d.Echo,
+		timeout:    d.Timeout.Duration(),
 	}
 }
 

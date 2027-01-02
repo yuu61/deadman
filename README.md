@@ -134,6 +134,7 @@ kame6             2001:200:dff:fff1:216:3eff:feb1:44d7
 "Cloudflare QUIC" 1.1.1.1      probe=quic
 "SSH Relay"       192.168.1.1  probe=ssh relay=203.0.113.1 os=Linux user=admin
 "Jumbo"           192.0.2.10   size=8972 df=1
+"Satellite"       192.0.2.20   timeout=3
 "JUNOS VRF"       192.0.2.33   probe=ssh relay=198.51.100.1 os=JUNOS instance=MGMT source=192.0.2.2 timeout=10
 "NextHop"         10.0.0.1     probe=nexthop nexthop=192.168.0.254 source=eth0
 ```
@@ -142,6 +143,7 @@ kame6             2001:200:dff:fff1:216:3eff:feb1:44d7
 属性や値に誤りのある行は監視せず、RESULT 欄に理由を表示します。ほかの行は監視を続けます。
 属性、監視方式、表示の既定値を決めるディレクティブ、旧版の書式からの移行は [設定ファイル](docs/configuration.md) を参照してください。
 `size=`・`df=` は `direct` / `ssh` / `netns` / `vrf` で使えます。直接 ICMP の `df=on` は Linux だけで使え、ほかの OS では構築エラーです。
+応答を待つ時間は `timeout=秒数` で対象ごとに変えられます（`direct` / `nexthop` は既定 1 秒、`tcp` / `quic` は 5 秒）。RTT が 1 秒を超える回線では延ばしてください。
 中継先のサイズ制限は OS に応じて検証します（最小値は 16 バイト、上限は 65507 バイト・JUNOS は 65468 バイト）。
 
 分野ごとに段組みの区切りを指定する場合は、同じ conf に次のように書きます。

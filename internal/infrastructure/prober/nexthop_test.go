@@ -279,6 +279,7 @@ func loopbackPinger(t *testing.T, link linkTransport) *nexthopPinger {
 	for _, ifi := range ifaces {
 		if ifi.Flags&net.FlagLoopback != 0 && ifi.Flags&net.FlagUp != 0 {
 			return &nexthopPinger{
+				timeout: time.Second,
 				dest: compiled(
 					t,
 					probe.Spec{Addr: "127.0.0.1", Params: probe.Direct{}},
@@ -407,7 +408,7 @@ func TestNexthopUnansweredEchoCountsAsLoss(t *testing.T) {
 }
 
 // A slow gateway lookup must not shorten the reply wait: the echo still waits its full
-// icmpTimeout after the lookup, rather than whatever the lookup left of one shared second.
+// timeout after the lookup, rather than whatever the lookup left of one shared second.
 func TestNexthopReplyWaitStartsAfterGatewayLookup(t *testing.T) {
 	listener, err := (echoIPv4{}).listen(net.ParseIP("127.0.0.1"), 1)
 	if err != nil {
@@ -428,9 +429,9 @@ func TestNexthopReplyWaitStartsAfterGatewayLookup(t *testing.T) {
 	result := p.Send(t.Context())
 	elapsed := time.Since(start)
 
-	if result.Code != probe.Failed || elapsed < lookup+icmpTimeout-100*time.Millisecond {
+	if result.Code != probe.Failed || elapsed < lookup+p.timeout-100*time.Millisecond {
 		t.Fatalf("result %+v after %v; want a loss after the lookup plus a full %v wait",
-			result, elapsed, icmpTimeout)
+			result, elapsed, p.timeout)
 	}
 }
 
@@ -469,7 +470,7 @@ func (l sentAtLink) send(*net.Interface, net.HardwareAddr, uint16, []byte) (time
 	return l.at, nil
 }
 
-// Without a socket: the reply wait gets its full icmpTimeout after a slow gateway lookup,
+// Without a socket: the reply wait gets its full timeout after a slow gateway lookup,
 // and the RTT starts at the instant the transport handed the frame to the kernel.
 func TestNexthopReplyWaitIsTimedFromTheSend(t *testing.T) {
 	const lookup = 300 * time.Millisecond
@@ -497,8 +498,8 @@ func TestNexthopReplyWaitIsTimedFromTheSend(t *testing.T) {
 		t.Errorf("RTT starts at %v, want the transport's send instant %v", waiter.echo.at, sent)
 	}
 
-	if wait := waiter.deadline.Sub(resolved); wait < icmpTimeout-50*time.Millisecond {
-		t.Errorf("reply wait %v after the gateway lookup, want the full %v", wait, icmpTimeout)
+	if wait := waiter.deadline.Sub(resolved); wait < p.timeout-50*time.Millisecond {
+		t.Errorf("reply wait %v after the gateway lookup, want the full %v", wait, p.timeout)
 	}
 }
 

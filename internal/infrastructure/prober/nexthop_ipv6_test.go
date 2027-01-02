@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"testing"
+	"time"
 
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv6"
@@ -172,7 +173,7 @@ func TestResolveInFamily(t *testing.T) {
 			t.Fatalf("%s: compiled %T", addr, plan.Params())
 		}
 
-		ip := resolveInFamily(ctx, plan.Destination(), n.Family())
+		ip := resolveInFamily(ctx, plan.Destination(), n.Family(), time.Second)
 		if want := net.IP(netip.MustParseAddr(addr).AsSlice()); !ip.Equal(want) {
 			t.Errorf("%s: resolved %v, want %v", addr, ip, want)
 		}

@@ -206,8 +206,9 @@ func TestCancelEndsAQUICHandshake(t *testing.T) {
 
 func TestQUICUnansweredHandshakeCountsAsLoss(t *testing.T) {
 	address, _ := silentUDP(t)
-	p := loopbackQUICPinger(t, address, probe.QUIC{})
-	p.timeout = 250 * time.Millisecond
+	p := loopbackQUICPinger(t, address, probe.QUIC{
+		Timeout: probe.TimeoutAfter(250 * time.Millisecond),
+	})
 
 	result := p.Send(t.Context())
 	if result.Code != probe.Failed {

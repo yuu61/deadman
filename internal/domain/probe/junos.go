@@ -46,7 +46,7 @@ func (s SSH) compileOptions(dest Destination) (SSH, error) {
 		return s, errors.New("df=on is not supported for a JUNOS IPv6 ping")
 	}
 
-	timeout, err := s.Timeout.normalize(s.DefaultTimeout())
+	timeout, err := s.Timeout.resolveDeadline(s.DefaultTimeout())
 	if err != nil {
 		return s, err
 	}

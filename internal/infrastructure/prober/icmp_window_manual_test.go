@@ -16,15 +16,18 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-// A slow name lookup must not shorten the reply wait: the echo still waits its full
-// icmpTimeout after the lookup, rather than whatever the lookup left of one shared second.
+// A slow name lookup must not shorten the reply wait: the echo still waits its full timeout
+// after the lookup, rather than whatever the lookup left of it.
 // Both ICMP implementations run here.
 func TestDirectReplyWaitStartsAfterLookup(t *testing.T) {
 	if !directICMPAvailable() {
 		t.Skip("no ICMP socket can be opened on this host")
 	}
 
-	const lookup = 800 * time.Millisecond
+	const (
+		lookup  = 800 * time.Millisecond
+		timeout = 1200 * time.Millisecond
+	)
 
 	for _, adapter := range []string{"direct", "native_echo"} {
 		t.Run(adapter, func(t *testing.T) {
@@ -42,8 +45,10 @@ func TestDirectReplyWaitStartsAfterLookup(t *testing.T) {
 			)
 
 			spec := probe.Spec{
-				Addr:   "slow-lookup.example.invalid.",
-				Params: probe.Direct{Family: probe.FamilyIPv4},
+				Addr: "slow-lookup.example.invalid.",
+				Params: probe.Direct{
+					Family: probe.FamilyIPv4, Timeout: probe.TimeoutAfter(timeout),
+				},
 			}
 
 			p, err := New(compiled(t, spec), "row#1")
@@ -66,13 +71,13 @@ func TestDirectReplyWaitStartsAfterLookup(t *testing.T) {
 			elapsed := time.Since(start)
 
 			// Only an echo that was never sent ends early; an unanswered one waits it out.
-			if result.Code == probe.Unavailable && elapsed < lookup+icmpTimeout/2 {
+			if result.Code == probe.Unavailable && elapsed < lookup+timeout/2 {
 				t.Skipf("the echo could not be sent here: %+v", result)
 			}
 
-			if result.Code != probe.Failed || elapsed < lookup+icmpTimeout-100*time.Millisecond {
+			if result.Code != probe.Failed || elapsed < lookup+timeout-100*time.Millisecond {
 				t.Fatalf("result %+v after %v; want a loss after the lookup plus a full %v wait",
-					result, elapsed, icmpTimeout)
+					result, elapsed, timeout)
 			}
 		})
 	}

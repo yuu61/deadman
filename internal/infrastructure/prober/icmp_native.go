@@ -122,7 +122,7 @@ func (p *icmpPinger) sendNativeEcho(ctx context.Context) probe.Result {
 
 	// The reply wait starts after the lookup, so the lookup's time is not taken from it. It
 	// bounds the send too.
-	ctx, cancel := context.WithTimeout(ctx, icmpTimeout)
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
 	conn, err := p.listenNativeEcho(dest)
@@ -155,8 +155,7 @@ func (p *icmpPinger) sendNativeEcho(ctx context.Context) probe.Result {
 	return p.receiveNativeEcho(ctx, conn, peer.IP, id, payload, start, kind)
 }
 
-// resolveNativeEcho resolves a name within the caller's lifetime and its own resolveTimeout,
-// apart from the reply wait, and preserves a literal's zone.
+// resolveNativeEcho resolves a name, or checks a literal's zone and preserves it.
 func (p *icmpPinger) resolveNativeEcho(ctx context.Context) (*net.IPAddr, error) {
 	err := ctx.Err()
 	if err != nil {
@@ -175,11 +174,8 @@ func (p *icmpPinger) resolveNativeEcho(ctx context.Context) (*net.IPAddr, error)
 
 	name, _ := p.dest.Name()
 
-	ctx, cancel := context.WithTimeout(ctx, resolveTimeout)
-	defer cancel()
-
 	// The resolver's first address, as on Linux (icmp_linux.go) and in the other methods.
-	chosen, err := lookupFirst(ctx, p.network, name)
+	chosen, err := lookupFirst(ctx, p.network, name, p.timeout)
 	if err != nil {
 		return nil, err
 	}

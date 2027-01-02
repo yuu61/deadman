@@ -21,16 +21,8 @@ func TestDarwinIPv4EchoIsBoundToItsInterface(t *testing.T) {
 
 	for _, privileged := range []bool{false, true} {
 		t.Run("raw="+strconv.FormatBool(privileged), func(t *testing.T) {
-			direct := probe.Direct{Source: probe.SourceInterface("lo0")}
-			p := &icmpPinger{
-				dest: compiled(
-					t,
-					probe.Spec{Addr: "127.0.0.1", Params: direct},
-				).Destination(),
-				source:     direct.Source,
-				privileged: privileged,
-				echo:       probe.EchoOptions{Size: probe.PayloadBytes(probe.DirectPayloadSize)},
-			}
+			p := directPinger(t, "127.0.0.1", probe.Direct{Source: probe.SourceInterface("lo0")})
+			p.privileged = privileged
 
 			discard(
 				unix.Close(openBSDTestEchoSocket(t, p, "127.0.0.1")),

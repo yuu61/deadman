@@ -148,10 +148,10 @@ long-host  2001:db8::1  probe=quic
 
 | `probe=` | 送るもの | 必須の属性 | 任意の属性 |
 | --- | --- | --- | --- |
-| [`direct`](#direct) | 監視元からの ICMP echo | なし | `source`, `resolve_family`, `size`, `df` |
-| [`nexthop`](#nexthop) | ゲートウェイを強制した ICMP echo（Linux のみ） | `nexthop` | `source` |
-| [`tcp`](#tcp) | TCP 接続（IPv4 / IPv6） | `port` | `resolve_family` |
-| [`quic`](#quic) | QUIC ハンドシェイク | なし | `port`, `alpn`, `sni`, `verify`, `resolve_family` |
+| [`direct`](#direct) | 監視元からの ICMP echo | なし | `source`, `resolve_family`, `size`, `df`, `timeout` |
+| [`nexthop`](#nexthop) | ゲートウェイを強制した ICMP echo（Linux のみ） | `nexthop` | `source`, `timeout` |
+| [`tcp`](#tcp) | TCP 接続（IPv4 / IPv6） | `port` | `resolve_family`, `timeout` |
+| [`quic`](#quic) | QUIC ハンドシェイク | なし | `port`, `alpn`, `sni`, `verify`, `resolve_family`, `timeout` |
 | [`ssh`](#ssh) | 中継先で実行する ping | `relay`, `os` | `user`, `key`, `source`, `resolve_family`, `size`, `df`, `timeout`。JUNOS では `interface`, `instance` も可 |
 | [`netns` / `vrf`](#netns--vrf) | ネットワーク名前空間 / VRF の中で実行する ping（Linux のみ） | `relay` | `source`, `resolve_family`, `size`, `df` |
 | [`routeros`](#routeros) | RouterOS REST API に依頼する ping | `relay`, `username`, `password` | `scheme`, `verify` |
@@ -208,7 +208,7 @@ Go の標準ライブラリで TCP 接続を確立し、データを送らずに
 
 接続成功を応答ありとして RTT を記録します。次の場合は応答なし（`X`、損失）です。
 
-- 接続が時間切れになった。
+- 接続が時間切れになった（[`timeout=`](#timeout)、既定は 5 秒）。
 - 対象に届かないと通知された。同じセグメントの対象が ARP / NDP に応答しない場合や、ルータが host unreachable（IPv6 では address unreachable）を返す場合です。direct や中継の ping と同じく損失に数えます。
 - IPv4 で、ファイアウォールが host-prohibited や admin-prohibited で拒否した。OS からは上の通知と区別できないため、黙って捨てられた（時間切れの）場合と同じく `X` になります。
 
@@ -233,6 +233,7 @@ QUIC ハンドシェイクが完了するまでの時間を RTT として測り�
 | `sni=` | 宛先のホスト名（IP アドレスなら無し） | TLS の ServerName。IP アドレスで HTTP/3 を監視するときは、必要に応じて指定する |
 | `verify=` | `off` | 証明書を検証するか |
 | `resolve_family=` | なし | [共通の属性](#resolve_family) |
+| `timeout=` | `5` | [共通の属性](#timeout) |
 
 ホスト名は direct と同じく監視元で解決します。
 ハンドシェイクの時間切れは無応答（`X`）です。ソケットを作れない、TLS の検証に失敗した、プロトコルエラーになった場合は、対象を観測できなかった（`?`）として扱います。
@@ -253,7 +254,7 @@ QUIC ハンドシェイクが完了するまでの時間を RTT として測り�
 - `source=` は、Linux ではアドレスとインタフェース名、Darwin / JUNOS ではアドレスだけ使えます。FreeBSD では指定できません。
 - 宛先がホスト名なら、`resolve_family` か送信元アドレスが必須です。名前は中継先で解決します。
 - `interface=` と `instance=` は JUNOS 専用です。それぞれ `interface` と `routing-instance` として渡します。JUNOS の宛先・送信元・この 2 属性は、英数字と `-`・`_`・`.`・`/`・`:`・`%` の単語だけを受け付けます。CLI のパイプやコマンド区切りは使えません。
-- `timeout=秒数` は SSH 接続と ping を含む全体の制限時間です。正の小数も使えます（例: `timeout=7.5`）。既定値は Darwin の IPv6 が 15 秒、それ以外（JUNOS を含む）が 5 秒です。ping 自体の応答待ち時間や SSH の接続待ち 3 秒は変えません。
+- [`timeout=秒数`](#timeout) は SSH 接続と ping を含む全体の制限時間です（例: `timeout=7.5`）。既定値は Darwin の IPv6 が 15 秒、それ以外（JUNOS を含む）が 5 秒です。ping 自体の応答待ち時間や SSH の接続待ち 3 秒は変えません。
   - ping が応答を待つ 1 秒に、SSH の接続にかかる時間を足した値より長くしてください。短いと、対象が応答しないことを ping が報告する前に打ち切るため、対象の無応答が `X`（損失）でなく中継の時間切れ（`t`）になり、損失に数えません。
   - 1 秒以下では、ping が応答を待ちきる前に必ず打ち切るので構築エラーです。Darwin の IPv6 は応答を約 10 秒待つため、既定の 15 秒より短くしないでください。
 
@@ -334,6 +335,23 @@ SNMPv2c でエージェントに RFC 4560（DISMAN-PING-MIB）の ping を依頼
 `verify=on|off` は TLS 証明書を検証するかです。`quic` と `routeros` で使えます。
 `true` / `false`、`yes` / `no`、`1` / `0` も、大文字小文字を区別せずに受け付けます。
 既定は `quic` が `off`、`routeros` が `on` です。
+
+### timeout
+
+`timeout=秒数` は、1 回のプローブを打ち切るまでの時間です。小数も書けます（例: `timeout=0.5`）。
+RTT が 1 秒を超える回線（衛星回線など）では、`timeout=3` のように延ばすと、遅れて届いた応答を損失に数えなくなります。
+
+| `probe=` | 何の時間か | 既定 | 書ける値 |
+| --- | --- | --- | --- |
+| `direct` / `nexthop` | 送ってから応答を待つ時間 | `1` | 0.01〜60 |
+| `tcp` | 接続できるまで待つ時間 | `5` | 0.01〜60 |
+| `quic` | ハンドシェイクが終わるまで待つ時間 | `5` | 0.01〜60 |
+| `ssh` | SSH の接続と ping を含む全体の時間 | `5`（Darwin の IPv6 は `15`） | 1 より大きい値（[ssh](#ssh)） |
+
+- `ssh` 以外では、ホスト名の名前解決にかかる時間は含みません。名前解決が遅くても、応答を待つ時間は短くなりません。
+- この時間を過ぎると、`ssh` 以外は無応答（`X`、損失）、`ssh` は中継の時間切れ（`t`）になります。対象の RTT より十分に長くしてください。
+- 長くすると、応答しない対象を待つ間、次の行（async モードでは次の巡回）へ進むのもそれだけ遅れます。
+- 変えても同じ行のままで、統計・履歴・ログファイルを引き継ぎます。
 
 ## 段組みの区切り位置と説明文
 
@@ -447,10 +465,10 @@ IP アドレスの中継先も正規化して比べます。ホスト名の大�
 
 | `probe=` | 監視経路に入る条件 | 入らない属性 |
 | --- | --- | --- |
-| `direct` | `source`, `resolve_family`, `size`, `df` | |
-| `nexthop` | `nexthop`, `source` | |
-| `tcp` | `port`, `resolve_family` | |
-| `quic` | `port`, `alpn`, `sni`, `verify`, `resolve_family` | |
+| `direct` | `source`, `resolve_family`, `size`, `df` | `timeout` |
+| `nexthop` | `nexthop`, `source` | `timeout` |
+| `tcp` | `port`, `resolve_family` | `timeout` |
+| `quic` | `port`, `alpn`, `sni`, `verify`, `resolve_family` | `timeout` |
 | `ssh` | `relay` のホスト, `os`, `source`, `resolve_family`, `size`, `df`, `interface`, `instance` | `user`（`relay=` 内のユーザーを含む）, `key`, `timeout` |
 | `netns` / `vrf` | `relay`, `source`, `resolve_family`, `size`, `df` | |
 | `routeros` | `relay` のホストとポート, `scheme`, `verify` | `username`, `password` |

@@ -25,7 +25,8 @@
 - **QUIC ハンドシェイク監視（`probe=quic`）**: QUIC（TLS 1.3）の接続確立にかかる時間を RTT として計測します。`port=`・`alpn=`・`sni=`・`verify=` を指定できます。
 - **外部コマンド不要の TCP 監視と IPv6 対応（`probe=tcp`）**: root 権限と `hping3` が必要だった SYN 送信から標準の TCP 接続に置き換え、Windows / macOS / Linux のすべてで特権なし・IPv4 / IPv6 両対応にしました（オリジナル版の `hping3` は RST も応答ありとして整数 ms の RTT を記録していましたが、標準 API ではローカル等の拒否と区別できないため接続拒否は `?` として統計から除き、成功時の RTT はサブミリ秒まで計測します）。
 - **内蔵 SNMP 監視（`probe=snmp`、非推奨）**: 外部の `snmpping` コマンドを使わず、DISMAN-PING-MIB（RFC 4560）を直接操作して IPv6 にも対応しました。実装機器が限られるため非推奨とし、使用時は画面上部で警告します。
-- **SSH 中継の拡張（`probe=ssh`）**: JUNOS CLI 中継（`os=JUNOS`、`interface=`、`instance=`）と、コマンド全体の制限時間 `timeout=`（1 秒超、小数可）に対応しました。`relay=USER@HOST` と `user=` を併記したときの優先順位も定めています。
+- **待ち時間の指定（`timeout=`）**: 応答を待つ時間を、対象ごとに秒数（小数可）で変えられます。RTT が 1 秒を超える回線でも、遅れて届いた応答を損失に数えずに済みます（オリジナル版は 1 秒固定）。`direct`・`nexthop`・`tcp`・`quic` と、コマンド全体の制限時間として `ssh` で使えます。
+- **SSH 中継の拡張（`probe=ssh`）**: JUNOS CLI 中継（`os=JUNOS`、`interface=`、`instance=`）に対応しました。`relay=USER@HOST` と `user=` を併記したときの優先順位も定めています。
 - **RouterOS REST API 中継の拡張（`probe=routeros`）**: カスタムポートやゾーン付きを含む IPv6 アドレスの中継先（`relay=[fe80::1%ether1]:8443` など）に対応し、Keep-Alive 接続を再利用します。
 - **ペイロード長と断片化禁止（`size=` / `df=`）**: `direct` / `ssh` / `netns` / `vrf` でジャンボフレームや経路 MTU を確認できます（直接 ICMP の `df=on` は経路 MTU 超過の ICMP エラーを判別できる Linux のみ対応）。
 - **送信元指定の拡張（`source=`）**: 直接 ICMP で全 OS の送信元アドレス指定に加え、Linux だけでなく macOS（IPv4 / IPv6）や BSD の IPv6（FreeBSD はリンクローカル宛先）でもインタフェース名で出口を固定できるようにしました（オリジナル版の macOS は `-S` によるアドレス指定のみ、Linux・macOS 以外の OS は非対応）。効かない OS・ファミリーの組み合わせは黙って経路表どおりに送らず構築エラーにします。

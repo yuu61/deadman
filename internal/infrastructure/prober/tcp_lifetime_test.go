@@ -152,20 +152,6 @@ func TestCancelEndsATCPDial(t *testing.T) {
 	assertCancelEndsSend(t, p.Send, started)
 }
 
-func TestTCPDialReceivesProbeDeadline(t *testing.T) {
-	p := tcpWithParams(t, "127.0.0.1", probe.TCP{Port: probe.PortNumber(53)})
-	p.dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
-		deadline, ok := ctx.Deadline()
-		if remaining := time.Until(deadline); !ok || remaining <= 0 || remaining > tcpTimeout {
-			t.Errorf("dial deadline = %v, present=%v; want at most %v", deadline, ok, tcpTimeout)
-		}
-
-		return nil, context.DeadlineExceeded
-	}
-
-	assertTCPTimeout(t, p.Send(t.Context()))
-}
-
 func assertTCPTimeout(t *testing.T, result probe.Result) {
 	t.Helper()
 
@@ -179,6 +165,34 @@ func assertTCPTimeout(t *testing.T, result probe.Result) {
 	if got := target.Snapshot(); got.State != monitor.Down || got.Snt != 1 || got.Loss != 1 {
 		t.Fatalf("TCP timeout was not counted as loss: %+v", got)
 	}
+}
+
+// A notice that comes as the wait runs out is still the network's: the route check does not
+// share the wait.
+func TestTCPRouteCheckOutlivesTheWait(t *testing.T) {
+	p := tcpWithParams(t, "192.0.2.1", probe.TCP{
+		Port: probe.PortNumber(443), Timeout: probe.TimeoutAfter(10 * time.Millisecond),
+	})
+	p.dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		if network == "tcp" {
+			<-ctx.Done()
+
+			return nil, &net.OpError{
+				Op: "dial", Net: network, Err: os.NewSyscallError("connect", errTCPHostUnreach),
+			}
+		}
+
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+
+		client, server := net.Pipe()
+		discard(server.Close())
+
+		return client, nil
+	}
+
+	assertTCPTimeout(t, p.Send(t.Context()))
 }
 
 // An unreachable notice counts as loss when this host can route to the target, and is

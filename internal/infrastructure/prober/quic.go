@@ -10,8 +10,6 @@ import (
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-const quicTimeout = 5 * time.Second
-
 // quicPinger probes by performing a fresh QUIC (TLS 1.3) handshake on each Send and
 // measuring the dial->handshake-complete wall-clock as the RTT. It is the in-process
 // sibling of the TCP-connect probe: it targets an endpoint known to speak QUIC on a
@@ -25,7 +23,7 @@ type quicPinger struct {
 	dest      probe.Destination // a name is resolved per Send.
 	port      string            // dial port, validated at construction.
 	network   string            // LookupNetIP network, fixed by resolve_family=.
-	timeout   time.Duration
+	timeout   time.Duration     // the wait for the handshake, apart from the name lookup.
 	tlsConfig *tls.Config
 	config    *quic.Config
 }
@@ -43,29 +41,30 @@ func newQUICPinger(dest probe.Destination, params probe.QUIC) (probe.Pinger, err
 		ServerName:         params.SNI,
 	}
 
+	timeout := params.Timeout.Duration()
+
 	return &quicPinger{
 		dest:      dest,
 		port:      params.Port.String(),
 		network:   resolveNetwork(params.Family),
-		timeout:   quicTimeout,
+		timeout:   timeout,
 		tlsConfig: tlsConfig,
 		// quic-go gives up on a silent peer by itself, after 5 seconds unless told
 		// otherwise. Past the probe's own timeout, that leaves the context to end the dial.
-		config: &quic.Config{HandshakeIdleTimeout: 2 * quicTimeout},
+		config: &quic.Config{HandshakeIdleTimeout: 2 * timeout},
 	}, nil
 }
 
 func (p *quicPinger) Send(ctx context.Context) probe.Result {
-	ctx, cancel := context.WithTimeout(ctx, p.timeout)
-	defer cancel()
-
 	// Resolve the host OUTSIDE the RTT window so DNS latency/jitter does not inflate the
-	// handshake measurement (matching the direct-ICMP path). The lookup still honors the
-	// ctx timeout, so a hung resolver cannot overrun the probe.
+	// handshake measurement (matching the direct-ICMP path).
 	addr, err := p.resolveAddr(ctx)
 	if err != nil {
 		return probe.UnavailableResult()
 	}
+
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
 
 	// DialAddr blocks until the 1-RTT handshake completes; ctx cancellation aborts the
 	// dial, and p.config keeps quic-go's own timeouts from firing before it.
@@ -91,7 +90,7 @@ func (p *quicPinger) Send(ctx context.Context) probe.Result {
 // IPv6 one included) is dialed as it is; a name is resolved here under ctx. Like the rest
 // of deadman, it probes the resolver's first address rather than racing several.
 func (p *quicPinger) resolveAddr(ctx context.Context) (string, error) {
-	return resolveProbeAddress(ctx, p.dest, p.port, p.network)
+	return resolveProbeAddress(ctx, p.dest, p.port, p.network, p.timeout)
 }
 
 // quicFailure treats a timeout as an observed lack of response, whichever timer ran out:

@@ -279,18 +279,21 @@ func methodNamed(name string) (probe.Method, bool) {
 // probe.Methods entry has one and that its parameters compile to that method.
 var readers = map[probe.Method]func(p *probeInput) probe.Params{
 	probe.MethodDirect: func(p *probeInput) probe.Params {
-		return probe.Direct{Source: p.source(), Family: p.family(), Echo: p.echo()}
+		return probe.Direct{
+			Source: p.source(), Family: p.family(), Echo: p.echo(), Timeout: p.timeout(),
+		}
 	},
 	probe.MethodTCP: func(p *probeInput) probe.Params {
-		return probe.TCP{Port: p.port(), Family: p.family()}
+		return probe.TCP{Port: p.port(), Family: p.family(), Timeout: p.timeout()}
 	},
 	probe.MethodQUIC: func(p *probeInput) probe.Params {
 		return probe.QUIC{
-			Port:   p.port(),
-			ALPN:   p.take("alpn"),
-			SNI:    p.take("sni"),
-			Verify: p.verify(),
-			Family: p.family(),
+			Port:    p.port(),
+			ALPN:    p.take("alpn"),
+			SNI:     p.take("sni"),
+			Verify:  p.verify(),
+			Family:  p.family(),
+			Timeout: p.timeout(),
 		}
 	},
 	probe.MethodSNMP: func(p *probeInput) probe.Params {
@@ -325,7 +328,7 @@ var readers = map[probe.Method]func(p *probeInput) probe.Params{
 		}
 	},
 	probe.MethodNexthop: func(p *probeInput) probe.Params {
-		return probe.Nexthop{Gateway: p.gateway(), Source: p.source()}
+		return probe.Nexthop{Gateway: p.gateway(), Source: p.source(), Timeout: p.timeout()}
 	},
 }
 
