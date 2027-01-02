@@ -77,7 +77,7 @@ func TestBSDNativeEchoLoopback(t *testing.T) {
 }
 
 // An IPv6 echo names its interface in the control message alone, on every BSD: the socket
-// binding is IPv4's (bindIPv4Egress), and would end each probe here with an error.
+// binding is IPv4's (bindIPv4Egress), and on Darwin would end each probe here with an error.
 func TestBSDNativeIPv6EchoByInterface(t *testing.T) {
 	const address = "::1"
 

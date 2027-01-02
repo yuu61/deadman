@@ -2,10 +2,7 @@
 
 package prober
 
-import "errors"
-
-// bindIPv4Egress has no socket option to use here, so unsendableOn refuses the rows that
-// would need one; it never sends by the routes instead.
-func bindIPv4Egress(_, _ int) error {
-	return errors.New("an IPv4 echo cannot be bound to an interface on this OS")
-}
+// bindIPv4Egress has nothing to bind: on these an IPv4 echo, like an IPv6 one, names its
+// interface in the control message alone. unsendableOn refuses the rows of an OS that does
+// not read it.
+func bindIPv4Egress(_, _ int) error { return nil }
