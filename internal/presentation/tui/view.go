@@ -39,7 +39,7 @@ func (m Model) screen() string {
 	sb.WriteByte('\n')
 
 	for _, w := range m.headerWarnings() {
-		sb.WriteString(m.styleDown.Styled("! " + w))
+		sb.WriteString(m.styleDown.Styled(w))
 		sb.WriteByte('\n')
 	}
 
@@ -67,7 +67,7 @@ func (m Model) screen() string {
 		lines = lines[:m.height]
 	}
 
-	// Clamp every line, including warnings, titles and single-column rows. Their
+	// Clamp every line, including titles and single-column rows. Their
 	// fixed content may exceed the width of a small terminal.
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, m.width, "")

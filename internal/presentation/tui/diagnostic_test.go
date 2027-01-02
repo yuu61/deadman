@@ -5,8 +5,6 @@ import (
 	"testing"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/yuu61/deadman/internal/application/monitoring"
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
@@ -39,9 +37,8 @@ func TestICMPRemediesMatchPlatformAndCapability(t *testing.T) {
 				t.Fatalf("remedy needs a separate line: %q", lines)
 			}
 
-			prefix, _, found := strings.Cut(lines[1], "setcap cap_net_raw+ep")
-			if !found || lipgloss.Width(prefix)+2 >= 80 {
-				t.Fatalf("remedy clipped on an 80-column terminal: %q", lines[1])
+			if !strings.Contains(lines[1], "setcap cap_net_raw+ep") {
+				t.Fatalf("remedy lacks the capability: %q", lines[1])
 			}
 
 			_, direct := d.(monitoring.DirectICMPUnavailable)

@@ -174,8 +174,12 @@ func (m Model) handleBackground(msg tea.BackgroundColorMsg) Model {
 // operator's request, and a header too short for every warning cuts the tail. Then come
 // the config's startup/build warnings and the log's dropped lines. New, a finished reload
 // and a dropped log line all go through it, so a reload that regenerates the config
-// warnings cannot silently drop the log's, which counts over the whole run.
+// warnings cannot silently drop the log's, which counts over the whole run. The rows left
+// for the targets follow the lines the warnings take, which their wording changes as much
+// as their number, so the layout is recomputed whenever those do.
 func (m Model) composeWarnings() Model {
+	before := m.fixedHeaderLines()
+
 	w := slices.Concat(m.reloadWarns, m.configWarns)
 	if m.logDropped > 0 {
 		w = append(w, logDroppedLine(m.logDropped))
@@ -190,6 +194,10 @@ func (m Model) composeWarnings() Model {
 	}
 
 	m.warnings = w
+
+	if m.fixedHeaderLines() != before {
+		m = m.recalcWidths().clampScroll()
+	}
 
 	return m
 }
@@ -292,16 +300,10 @@ func (m Model) showRecorded(r monitoring.Recorded) Model {
 	return m
 }
 
-// showLogDropped shows how many result lines the log has dropped. The warning's first
-// appearance adds a header line, so only then is the layout recomputed.
+// showLogDropped shows how many result lines the log has dropped.
 func (m Model) showLogDropped(n int) Model {
-	first := m.logDropped == 0
 	m.logDropped = n
 	m = m.composeWarnings()
-
-	if first {
-		m = m.recalcWidths().clampScroll()
-	}
 
 	return m
 }
@@ -319,13 +321,8 @@ func (m Model) showLogHealth(err error) Model {
 		return m
 	}
 
-	first := m.logError == ""
 	m.logError, m.logFailing = text, failing
 	m = m.composeWarnings()
-
-	if first {
-		m = m.recalcWidths().clampScroll()
-	}
 
 	return m
 }
@@ -336,8 +333,8 @@ func (m Model) showLogHealth(err error) Model {
 // their live values (the operator may have changed them with keys), except that columns
 // directives edited since the last applied read set the column visibility: they are
 // compared as written, not with what the keys made of them. When the config could not be
-// read, the rows and the warnings about them stay, and the failure joins them. The
-// header's height follows the warnings, so the layout is recomputed either way.
+// read, the rows and the warnings about them stay, and the failure joins them. An applied
+// one may change the rows, so the layout is recomputed whatever the warnings take.
 func (m Model) showReload(outcome monitoring.ReloadOutcome) Model {
 	switch r := outcome.(type) {
 	case monitoring.ReloadApplied:

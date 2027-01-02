@@ -23,8 +23,8 @@ func TestHeaderWithOneWarningLineShowsTheFirst(t *testing.T) {
 	m := sizedModel(t, 3, testOptions{Scale: 10}, 160, nonWarnLines+3)
 
 	for _, c := range []struct{ warnings, want []string }{
-		{[]string{"first"}, []string{"first"}},
-		{[]string{"first", "second", "third"}, []string{"1/3: first"}},
+		{[]string{"first"}, []string{"! first"}},
+		{[]string{"first", "second", "third"}, []string{"! 1/3: first"}},
 	} {
 		m.warnings = c.warnings
 		if got := m.headerWarnings(); !slices.Equal(got, c.want) {
@@ -50,7 +50,7 @@ func TestHeaderWarningsLeaveRoomForTheTargets(t *testing.T) {
 		t.Fatalf("header shows %d warning lines, want %d", len(shown), limit)
 	}
 
-	if last := shown[len(shown)-1]; last != overflowLine(30-(len(shown)-1)) {
+	if last := shown[len(shown)-1]; last != warningMark+overflowLine(30-(len(shown)-1)) {
 		t.Fatalf("last header warning = %q, want the count of the rest", last)
 	}
 

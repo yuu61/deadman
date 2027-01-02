@@ -494,10 +494,10 @@ func TestFailedReloadIsShownOnAShortTerminal(t *testing.T) {
 	}
 }
 
-// The terminal clips a warning that is wider than it, so the number beside the only one
-// shown leaves room for what it says.
+// The only warning line of a small terminal cuts a warning that is wider than it, so the
+// number beside the warning leaves room for what it says.
 func TestFailedReloadIsShownOnASmallTerminal(t *testing.T) {
-	const width = 20
+	const width = len("! 1/2: reload failed...")
 
 	m := sizedModel(t, 3, testOptions{Scale: 10}, width, nonWarnLines+3)
 	m.configWarns = []string{"warning"}

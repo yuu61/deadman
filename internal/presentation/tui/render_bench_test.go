@@ -75,6 +75,27 @@ func BenchmarkView(b *testing.B) {
 	}
 }
 
+// The header's warnings are wrapped on every redraw, and for every count of its lines.
+func BenchmarkWarningsView(b *testing.B) {
+	m := withColor(b, Model{
+		width: 80, height: 40,
+		scale: 10, cols: 1,
+		configWarns: diagnosticLines([]monitoring.Diagnostic{
+			monitoring.DirectICMPUnavailable{Platform: probe.OSLinux},
+			monitoring.NexthopICMPUnavailable{Platform: probe.OSLinux},
+			monitoring.StrictRPFilter{},
+			monitoring.SNMPDeprecated{Targets: []string{"core-sw1", "core-sw2", "edge-rtr1"}},
+			monitoring.BuildFailures{Count: 2},
+		}),
+	}, colorprofile.TrueColor, darkBackground).composeWarnings()
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		m.screen()
+	}
+}
+
 // Keep visible content constant while scaling the rows outside the viewport. Explicit
 // breaks should not require rebuilding all column indices on each redraw.
 func BenchmarkPaneView(b *testing.B) {
