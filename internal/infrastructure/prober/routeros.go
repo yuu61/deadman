@@ -38,6 +38,8 @@ type routerOSPinger struct {
 	client *http.Client
 	dialer net.Dialer
 	addr   string
+	// timeout bounds a whole exchange with the router.
+	timeout time.Duration
 }
 
 // The router's connection outlives a Send, so the session must find Close.
@@ -62,26 +64,28 @@ type routerOSResp struct {
 	MinRTT     string `json:"min-rtt"`
 }
 
-func newRouterOSPinger(dest probe.Destination, r probe.RouterOS) (probe.Pinger, error) {
+func newRouterOSPinger(dest probe.Destination, params probe.RouterOS) (probe.Pinger, error) {
 	// A zone means something to this host alone, and a URL has no syntax for one: RFC 9844
 	// withdrew RFC 6874's, which net/url reads back only for some interface names.
-	relay, zone, _ := strings.Cut(r.Host, "%")
+	relay, zone, _ := strings.Cut(params.Host, "%")
 
 	// The router originates the probe. Compile has resolved the scheme and verification.
 	p := &routerOSPinger{
-		url:   (&url.URL{Scheme: r.Scheme, Host: routerOSAuthority(relay, r), Path: "/rest/ping"}).String(),
+		url:   (&url.URL{Scheme: params.Scheme, Host: routerOSAuthority(relay, params), Path: "/rest/ping"}).String(),
 		relay: relay,
 		zone:  zone,
-		user:  r.Username,
-		pass:  r.Password,
+		user:  params.Username,
+		pass:  params.Password,
 		addr:  dest.String(),
+
+		timeout: routerOSTimeout,
 	}
 	p.client = &http.Client{
 		Transport: &http.Transport{
 			DialContext: p.dial,
 			// #nosec G402 -- self-signed certs are common on network gear; TLS
 			// verification is opt-out via the per-target "verify" config key.
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: r.Verify != probe.VerifyEnabled},
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: params.Verify != probe.VerifyEnabled},
 			IdleConnTimeout: routerOSIdleTimeout,
 		},
 	}
@@ -108,7 +112,7 @@ func routerOSAuthority(host string, r probe.RouterOS) string {
 func (p *routerOSPinger) Close() { p.client.CloseIdleConnections() }
 
 func (p *routerOSPinger) Send(ctx context.Context) probe.Result {
-	ctx, cancel := context.WithTimeout(ctx, routerOSTimeout)
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
 	body, err := json.Marshal(map[string]any{"address": p.addr, "count": 1})

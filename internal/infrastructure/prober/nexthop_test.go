@@ -355,25 +355,6 @@ func TestNexthopSilenceOnALostEgressObservesNothing(t *testing.T) {
 	}
 }
 
-// A probe whose gateway resolution outlasted its time sends no echo: none could be waited
-// for, so it observed nothing, rather than counting a loss. (Without the raw socket the
-// listener cannot open either, which also observes nothing; as root this tells the two
-// apart.)
-func TestNexthopOutOfTimeSendsNothing(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
-	defer cancel()
-
-	p := loopbackPinger(t, fakeLink{resolve: func() (net.HardwareAddr, error) {
-		<-ctx.Done()
-
-		return net.HardwareAddr{0, 1, 2, 3, 4, 5}, nil
-	}})
-
-	if res := p.Send(ctx); res.Code != probe.Unavailable {
-		t.Errorf("Code = %v, want Unavailable", res.Code)
-	}
-}
-
 type noListenFamily struct {
 	echoIPv4
 
@@ -396,10 +377,7 @@ func TestNexthopCanceledResolutionSendsNothing(t *testing.T) {
 		return net.HardwareAddr{0, 1, 2, 3, 4, 5}, nil
 	}})
 
-	result := p.sendForced(ctx, noListenFamily{t: t}, net.ParseIP("127.0.0.1"))
-	if result.Code != probe.Unavailable {
-		t.Errorf("canceled resolution: Code=%v, want Unavailable", result.Code)
-	}
+	p.sendForced(ctx, noListenFamily{t: t}, net.ParseIP("127.0.0.1"))
 }
 
 func TestNexthopUnansweredEchoCountsAsLoss(t *testing.T) {
@@ -466,10 +444,10 @@ func (w *recordingWaiter) wait(
 	_ context.Context,
 	echo sentEcho,
 	deadline time.Time,
-) (float64, bool, error) {
+) (float64, error) {
 	w.echo, w.deadline = echo, deadline
 
-	return 0.25, true, nil
+	return 0.25, nil
 }
 
 func (*recordingWaiter) close() error { return nil }

@@ -1,7 +1,6 @@
 package prober
 
 import (
-	"context"
 	"net"
 	"testing"
 	"time"
@@ -10,7 +9,7 @@ import (
 )
 
 func TestLinuxReplyWaitClassifiesItsEnd(t *testing.T) {
-	testReplyWait(t, func(ctx context.Context, conn *net.UDPConn) probe.Result {
+	testReplyWait(t, func(conn *net.UDPConn) probe.Result {
 		rc, err := conn.SyscallConn()
 		if err != nil {
 			t.Fatal(err)
@@ -18,6 +17,6 @@ func TestLinuxReplyWaitClassifiesItsEnd(t *testing.T) {
 
 		pr := v4Probe(false, 1, newProbeToken())
 
-		return pr.recv(ctx, rc, net.IPv4(127, 0, 0, 1), time.Now())
+		return pr.recv(rc, net.IPv4(127, 0, 0, 1), time.Now())
 	})
 }

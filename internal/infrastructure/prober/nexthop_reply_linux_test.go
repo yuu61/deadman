@@ -4,7 +4,6 @@ package prober
 
 import (
 	"context"
-	"errors"
 	"net"
 	"testing"
 	"time"
@@ -127,39 +126,27 @@ func TestEchoWaitStopsOnCancellation(t *testing.T) {
 
 	start := time.Now()
 
-	_, ok, err := w.wait(ctx, unansweredEcho(), start.Add(5*time.Second))
-	if ok || !errors.Is(err, context.Canceled) || time.Since(start) > time.Second {
-		t.Fatalf("canceled wait: ok=%v error=%v elapsed=%s", ok, err, time.Since(start))
+	_, err := w.wait(ctx, unansweredEcho(), start.Add(5*time.Second))
+	if err == nil || time.Since(start) > time.Second {
+		t.Fatalf("canceled wait: error=%v elapsed=%s", err, time.Since(start))
 	}
 }
 
-// Both timers can win the race, but only the probe's own response deadline is loss.
-func TestEchoWaitDistinguishesProbeAndCallerDeadlines(t *testing.T) {
-	for _, tt := range []struct {
-		name  string
-		cause error
-		want  error
-	}{
-		{"probe", errReplyTimeout, nil},
-		{"caller", context.DeadlineExceeded, context.DeadlineExceeded},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			for range 30 {
-				w := replyTestWaiter(t)
-				deadline := time.Now().Add(time.Millisecond)
-				parent, cancelParent := context.WithDeadlineCause(t.Context(), deadline, tt.cause)
-				ctx, cancel := startReplyWait(parent)
+// The wait's context and the socket both end at the deadline, and either can be first. It is
+// the target's silence whichever is.
+func TestEchoWaitRunsOutAsLoss(t *testing.T) {
+	for range 30 {
+		w := replyTestWaiter(t)
+		deadline := time.Now().Add(time.Millisecond)
+		ctx, cancel := context.WithDeadline(t.Context(), deadline)
 
-				_, ok, err := w.wait(ctx, unansweredEcho(), deadline)
+		_, err := w.wait(ctx, unansweredEcho(), deadline)
 
-				cancel()
-				cancelParent()
-				discard(w.close())
+		cancel()
+		discard(w.close())
 
-				if ok || !errors.Is(err, tt.want) {
-					t.Fatalf("deadline wait: ok=%v error=%v, want error=%v", ok, err, tt.want)
-				}
-			}
-		})
+		if result := unansweredResult(err); err == nil || result.Code != probe.Failed {
+			t.Fatalf("a wait that ran out: %+v (%v), want code %v", result, err, probe.Failed)
+		}
 	}
 }

@@ -135,22 +135,22 @@ func (afpacketTransport) resolveGateway(
 // observed of it.
 var errGatewayUnasked = errors.New("nexthop: the kernel did not ask for the gateway's address")
 
-// resolveNeighbor waits for revalidation within both the parent's lifetime and
-// the neighbor budget. The gateway was silent only if the kernel was seen asking it in that
-// time. A kick that succeeds does not say so: the datagram can leave without the kernel
-// having to ask (a route of the gateway's own address through another router, a link that
-// resolves nothing), and one to an IPv4 gateway is dropped without an error when the
-// neighbor table is full. Nor does the state left at the end: FAILED can be from an earlier
-// round, and the kernel can drop an entry it was asking about.
+// resolveNeighbor waits for revalidation within the neighbor budget. The gateway was silent
+// only if the kernel was seen asking it in that time. A kick that succeeds does not say so:
+// the datagram can leave without the kernel having to ask (a route of the gateway's own
+// address through another router, a link that resolves nothing), and one to an IPv4 gateway
+// is dropped without an error when the neighbor table is full. Nor does the state left at
+// the end: FAILED can be from an earlier round, and the kernel can drop an entry it was
+// asking about.
 //
 // Lookup errors observed no gateway and must not count as loss. A lookup the budget cuts off
 // after the kick is not such an error.
 func resolveNeighbor(
-	parent context.Context,
+	ctx context.Context,
 	lookup func(context.Context) (net.HardwareAddr, nudState, error),
 	kick func(context.Context) error,
 ) (net.HardwareAddr, error) {
-	ctx, cancel := context.WithTimeout(parent, neighborResolveTimeout)
+	ctx, cancel := context.WithTimeout(ctx, neighborResolveTimeout)
 	defer cancel()
 
 	if ctx.Err() != nil {
@@ -164,13 +164,7 @@ func resolveNeighbor(
 
 	unasked := errors.Join(errGatewayUnasked, kick(ctx))
 
-	mac, err = pollNeighbor(ctx, lookup, mac, state, unasked)
-
-	if parent.Err() != nil { // the entire probe was canceled.
-		return nil, parent.Err()
-	}
-
-	return mac, err
+	return pollNeighbor(ctx, lookup, mac, state, unasked)
 }
 
 // pollNeighbor reads the gateway's entry until it is confirmed. If ctx ends first, the latest
@@ -216,6 +210,15 @@ func pollNeighbor(
 		case <-ctx.Done(): // the next lookup is cut off.
 		case <-ticker.C:
 		}
+	}
+}
+
+// awaitExpiry waits for ctx to end when err is a timeout and ctx's deadline has passed, and
+// returns at once otherwise. A socket given the same deadline can time out before the
+// context's own timer fires.
+func awaitExpiry(ctx context.Context, err error) {
+	if deadline, ok := ctx.Deadline(); ok && isTimeout(err) && !time.Now().Before(deadline) {
+		<-ctx.Done()
 	}
 }
 

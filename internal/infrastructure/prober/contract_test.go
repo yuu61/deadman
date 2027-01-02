@@ -21,7 +21,6 @@ func TestQUICErrorsDoNotInventPacketLoss(t *testing.T) {
 		&net.OpError{Op: "listen", Net: "udp", Err: errors.New("too many open files")},
 		&tls.CertificateVerificationError{Err: errors.New("unknown certificate")},
 		&quic.TransportError{},
-		context.Canceled,
 	} {
 		target := monitor.NewTarget("id", "host", "192.0.2.1")
 		target.Consume(quicFailure(fmt.Errorf("dial: %w", err)))

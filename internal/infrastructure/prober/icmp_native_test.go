@@ -32,13 +32,6 @@ func TestNativeEchoLiteralPreservesZone(t *testing.T) {
 		t.Fatalf("scoped literal: %v, %v", resolved, err)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	if result := p.sendNativeEcho(ctx); result.Code != probe.Unavailable {
-		t.Fatalf("canceled probe = %+v", result)
-	}
-
 	unknown := probe.Spec{Addr: "fe80::1%" + noSuchZone, Params: probe.Direct{}}
 	p = &icmpPinger{dest: compiled(t, unknown).Destination()}
 
@@ -254,7 +247,7 @@ func TestNativeEchoOutlivesALargerForeignReply(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result := waiting.receiveNativeEcho(ctx, conn, loopback.IP, id, payload, start, kind)
+	result := waiting.receiveNativeEcho(conn, loopback.IP, id, payload, start, kind)
 	if !result.IsSuccess() {
 		t.Fatalf("the waiting row: %+v", result)
 	}
@@ -360,13 +353,10 @@ func TestNativeEchoSkipsOversizedMessages(t *testing.T) {
 		"silent":   {nil, probe.Failed},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ctx, cancel := startReplyWait(t.Context())
-			defer cancel()
-
 			p := &icmpPinger{privileged: true}
 			conn := &crowdedConn{oversized: 3, reply: tc.reply, from: &net.IPAddr{IP: peer}}
 
-			result := p.receiveNativeEcho(ctx, conn, peer, id, payload, time.Now(), kind)
+			result := p.receiveNativeEcho(conn, peer, id, payload, time.Now(), kind)
 			if result.Code != tc.want {
 				t.Fatalf("result = %+v, want code %v", result, tc.want)
 			}

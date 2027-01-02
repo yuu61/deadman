@@ -20,24 +20,35 @@ func awaitProbeSignal(t *testing.T, signal <-chan struct{}) {
 	}
 }
 
-func awaitProbeResult(ctx context.Context, t *testing.T, results <-chan probe.Result) probe.Result {
+// assertCancelEndsSend calls the probe off once it has started, and checks that Send then
+// returns. What it returns is nobody's to read (probe.Pinger).
+func assertCancelEndsSend(
+	t *testing.T,
+	send func(context.Context) probe.Result,
+	started <-chan struct{},
+) {
 	t.Helper()
 
-	select {
-	case <-ctx.Done():
-	case <-time.After(3 * time.Second):
-		t.Fatal("caller context did not stop")
-	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	returned := make(chan struct{})
+
+	go func() {
+		defer close(returned)
+
+		send(ctx)
+	}()
+
+	awaitProbeSignal(t, started)
+	cancel()
 
 	// This is shorter than the ICMP adapter's own one-second timeout: losing the
 	// caller context must fail even if the adapter eventually returns on its timer.
 	select {
-	case result := <-results:
-		return result
+	case <-returned:
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("probe did not finish after its caller stopped")
-
-		return probe.Result{}
 	}
 }
 
@@ -56,84 +67,79 @@ func assertUnobservedProbe(t *testing.T, result probe.Result, want probe.ResultC
 	}
 }
 
+// sendsResolvingAName are the Sends of the adapters that resolve a name here, each built for
+// one that only the test's resolver can answer. Both ICMP implementations are among them.
+func sendsResolvingAName(t *testing.T) map[string]func(context.Context) probe.Result {
+	t.Helper()
+
+	build := func(params probe.Params) probe.Pinger {
+		p, err := New(
+			compiled(t, probe.Spec{Addr: "caller-lifetime.example.invalid", Params: params}),
+			"row#1",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return p
+	}
+
+	direct := build(probe.Direct{})
+
+	icmp, ok := direct.(*icmpPinger)
+	if !ok {
+		t.Fatalf("unexpected adapter %T", direct)
+	}
+
+	return map[string]func(context.Context) probe.Result{
+		"direct":      direct.Send,
+		"native_echo": icmp.sendNativeEcho,
+		"quic":        build(probe.QUIC{}).Send,
+		"tcp":         build(probe.TCP{Port: probe.PortNumber(53)}).Send,
+	}
+}
+
 // Cancel only after resolution starts, so this tests an in-flight lookup rather than
-// the early return for an already canceled context. Both ICMP implementations run here.
-func TestProbeDNSHonorsCallerLifetime(t *testing.T) {
-	for _, adapter := range []string{"direct", "native_echo", "quic", "tcp"} {
-		for _, deadline := range []bool{false, true} {
-			name := "cancel"
-			if deadline {
-				name = "deadline"
-			}
-
-			t.Run(adapter+"/"+name, func(t *testing.T) {
-				started, release := make(chan struct{}, 1), make(chan struct{})
-				original := net.DefaultResolver
-				net.DefaultResolver = &net.Resolver{
-					PreferGo: true,
-					Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-						select {
-						case started <- struct{}{}:
-						default:
-						}
-
-						select {
-						case <-ctx.Done():
-							return nil, ctx.Err()
-						case <-release:
-							return nil, context.Canceled
-						}
-					},
-				}
-
-				t.Cleanup(func() {
-					close(release)
-
-					net.DefaultResolver = original
-				})
-
-				spec := probe.Spec{Addr: "caller-lifetime.example.invalid", Params: probe.Direct{}}
-				if adapter == "quic" {
-					spec.Params = probe.QUIC{}
-				}
-
-				if adapter == "tcp" {
-					spec.Params = probe.TCP{Port: probe.PortNumber(53)}
-				}
-
-				p, err := New(compiled(t, spec), "row#1")
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				send := p.Send
-				if adapter == "native_echo" {
-					icmp, ok := p.(*icmpPinger)
-					if !ok {
-						t.Fatalf("unexpected adapter %T", p)
+// the early return for an already canceled context.
+func TestCancelEndsAProbeInDNS(t *testing.T) {
+	for name, send := range sendsResolvingAName(t) {
+		t.Run(name, func(t *testing.T) {
+			started, release := make(chan struct{}, 1), make(chan struct{})
+			original := net.DefaultResolver
+			net.DefaultResolver = &net.Resolver{
+				PreferGo: true,
+				Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					select {
+					case started <- struct{}{}:
+					default:
 					}
 
-					send = icmp.sendNativeEcho
-				}
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case <-release:
+						return nil, context.Canceled
+					}
+				},
+			}
 
-				ctx, cancel := context.WithCancel(t.Context())
-				if deadline {
-					cancel()
-					ctx, cancel = context.WithTimeout(t.Context(), 250*time.Millisecond)
-				}
-				defer cancel()
+			t.Cleanup(func() {
+				close(release)
 
-				results := make(chan probe.Result, 1)
-				go func() { results <- send(ctx) }()
-
-				awaitProbeSignal(t, started)
-
-				if !deadline {
-					cancel()
-				}
-
-				assertUnobservedProbe(t, awaitProbeResult(ctx, t, results), probe.Unavailable)
+				net.DefaultResolver = original
 			})
-		}
+
+			assertCancelEndsSend(t, send, started)
+		})
+	}
+}
+
+func TestDNSFailureObservesNothing(t *testing.T) {
+	useProbeDNS(t, nil, nil)
+
+	for name, send := range sendsResolvingAName(t) {
+		t.Run(name, func(t *testing.T) {
+			assertUnobservedProbe(t, send(t.Context()), probe.Unavailable)
+		})
 	}
 }

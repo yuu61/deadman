@@ -103,50 +103,35 @@ func TestICMPSourceEgress(t *testing.T) {
 	}
 }
 
-// TestICMPCallerEndsTheWait verifies that the caller's cancellation and deadline interrupt
-// the reply wait: a probe to an unreachable TEST-NET address must return shortly after
-// either, not at the ~1s timeout, and as a probe that observed nothing rather than a loss.
+// TestICMPCallerEndsTheWait verifies that the caller's cancellation interrupts the reply
+// wait: a probe to an unreachable TEST-NET address must return shortly after it, not at the
+// ~1s timeout.
 //
 //	go test -tags manual -run TestICMPCallerEndsTheWait -v ./internal/infrastructure/prober
 func TestICMPCallerEndsTheWait(t *testing.T) {
 	const wait = 100 * time.Millisecond
 
-	for name, end := range map[string]func(context.Context) (context.Context, context.CancelFunc){
-		"cancel": func(ctx context.Context) (context.Context, context.CancelFunc) {
-			ctx, cancel := context.WithCancel(ctx)
-			time.AfterFunc(wait, cancel)
+	// TEST-NET-1 never replies.
+	p, err := New(
+		compiled(t, probe.Spec{Addr: "192.0.2.1", Params: probe.Direct{}}),
+		"row#1",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-			return ctx, cancel
-		},
-		"deadline": func(ctx context.Context) (context.Context, context.CancelFunc) {
-			return context.WithTimeout(ctx, wait)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			// TEST-NET-1 never replies.
-			p, err := New(
-				compiled(t, probe.Spec{Addr: "192.0.2.1", Params: probe.Direct{}}),
-				"row#1",
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(wait, cancel)
 
-			ctx, cancel := end(t.Context())
-			defer cancel()
+	start := time.Now()
+	res := p.Send(ctx)
+	elapsed := time.Since(start)
 
-			start := time.Now()
-			res := p.Send(ctx)
-			elapsed := time.Since(start)
+	if elapsed < wait/2 {
+		t.Skipf("the echo could not be sent here: %+v after %v", res, elapsed)
+	}
 
-			if elapsed < wait/2 {
-				t.Skipf("the echo could not be sent here: %+v after %v", res, elapsed)
-			}
-
-			if res.Code != probe.Unavailable || elapsed > 500*time.Millisecond {
-				t.Fatalf("result %+v after %v, want code %v after ~%v",
-					res, elapsed, probe.Unavailable, wait)
-			}
-		})
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("returned after %v, want ~%v", elapsed, wait)
 	}
 }

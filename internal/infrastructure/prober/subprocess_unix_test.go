@@ -3,7 +3,6 @@
 package prober
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -138,12 +137,7 @@ fi
 exit 1
 `)
 	remote := scriptFixture(t, "#!/bin/sh\nunset LC_ALL\nexec sh -c \"$*\"\n")
-	pinger := sshPingerRunning(t, remote)
-
-	sp, ok := pinger.(*subprocessPinger)
-	if !ok {
-		t.Fatalf("unexpected pinger type %T", pinger)
-	}
+	sp := sshPingerRunning(t, remote)
 
 	// Replace the ping executable with a fixture, preserving the remote command's
 	// environment and quoting. The relay drops the client's LC_ALL as sshd may do.
@@ -212,7 +206,7 @@ func holderScript(t *testing.T, body string) string {
 	return scriptFixture(t, fmt.Sprintf("#!/bin/sh\nsleep 30 &\necho $! > %q\n%s", pidFile, body))
 }
 
-func sshPingerRunning(t *testing.T, script string) probe.Pinger {
+func sshPingerRunning(t *testing.T, script string) *subprocessPinger {
 	t.Helper()
 
 	pinger, err := New(compiled(t, probe.Spec{
@@ -229,7 +223,7 @@ func sshPingerRunning(t *testing.T, script string) probe.Pinger {
 
 	sp.wrapper = []string{"sh", script}
 
-	return pinger
+	return sp
 }
 
 // A relay whose ping answered and exited is a success even while something it started
@@ -255,11 +249,11 @@ func TestSubprocessSuccessWithOutputHeldOpen(t *testing.T) {
 func TestSubprocessDeadlineWithOutputHeldOpen(t *testing.T) {
 	script := holderScript(t, "sleep 30\n")
 
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
+	p := sshPingerRunning(t, script)
+	p.timeout = 200 * time.Millisecond
 
 	start := time.Now()
-	res := sshPingerRunning(t, script).Send(ctx)
+	res := p.Send(t.Context())
 
 	if res.Code != probe.RelayTimeout {
 		t.Errorf("result code = %d, want RelayTimeout", res.Code)

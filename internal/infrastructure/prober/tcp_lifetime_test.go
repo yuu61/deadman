@@ -128,56 +128,28 @@ func TestTCPDNSLatencyIsOutsideRTT(t *testing.T) {
 	}
 }
 
-func TestTCPDialHonorsCallerLifetime(t *testing.T) {
-	for _, deadline := range []bool{false, true} {
-		name := "cancel"
-		if deadline {
-			name = "deadline"
+func TestCancelEndsATCPDial(t *testing.T) {
+	p := tcpWithParams(t, "127.0.0.1", probe.TCP{Port: probe.PortNumber(53)})
+	started, release := make(chan struct{}), make(chan struct{})
+
+	t.Cleanup(func() { close(release) })
+
+	p.dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if network != "tcp" || address != "127.0.0.1:53" {
+			t.Errorf("dial = %s/%s", network, address)
 		}
 
-		t.Run(name, func(t *testing.T) {
-			p := tcpWithParams(t, "127.0.0.1", probe.TCP{Port: probe.PortNumber(53)})
-			started, release := make(chan struct{}), make(chan struct{})
+		close(started)
 
-			t.Cleanup(func() { close(release) })
-
-			p.dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-				if network != "tcp" || address != "127.0.0.1:53" {
-					t.Errorf("dial = %s/%s", network, address)
-				}
-
-				close(started)
-
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				case <-release:
-					return nil, context.Canceled
-				}
-			}
-
-			ctx, cancel := context.WithCancel(t.Context())
-			if deadline {
-				cancel()
-				ctx, cancel = context.WithTimeout(t.Context(), 250*time.Millisecond)
-			}
-			defer cancel()
-
-			results := make(chan probe.Result, 1)
-			go func() { results <- p.Send(ctx) }()
-
-			awaitProbeSignal(t, started)
-
-			if !deadline {
-				cancel()
-				assertUnobservedProbe(t, awaitProbeResult(ctx, t, results), probe.Unavailable)
-
-				return
-			}
-
-			assertTCPTimeout(t, awaitProbeResult(ctx, t, results))
-		})
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+			return nil, context.Canceled
+		}
 	}
+
+	assertCancelEndsSend(t, p.Send, started)
 }
 
 func TestTCPDialReceivesProbeDeadline(t *testing.T) {
