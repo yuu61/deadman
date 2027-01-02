@@ -116,6 +116,9 @@ func NewTarget(id, name, addr string) *Target {
 // Name returns the row's display name.
 func (t *Target) Name() string { return t.name }
 
+// ID returns the row's identity (see Snapshot.ID).
+func (t *Target) ID() string { return t.id }
+
 // Snapshot copies the identity, statistics and history for a reader.
 func (t *Target) Snapshot() Snapshot {
 	return Snapshot{

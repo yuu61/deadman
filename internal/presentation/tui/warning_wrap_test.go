@@ -231,5 +231,6 @@ type textLog struct {
 	err     error
 }
 
+func (textLog) SetRows([]string)                      {}
 func (l textLog) Log(monitor.Reading, time.Time) bool { return !l.dropped }
 func (l textLog) Err() error                          { return l.err }

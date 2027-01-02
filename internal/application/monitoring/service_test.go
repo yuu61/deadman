@@ -111,10 +111,13 @@ type logLine struct {
 // recordingLog is a ResultLog that keeps every line it is given, or drops each while full.
 // err is the storage failure it says it is in.
 type recordingLog struct {
+	rows  []string // as SetRows last named them.
 	lines []logLine
 	full  bool
 	err   error
 }
+
+func (l *recordingLog) SetRows(ids []string) { l.rows = ids }
 
 func (l *recordingLog) Log(target monitor.Reading, now time.Time) bool {
 	if l.full {
@@ -272,6 +275,44 @@ func TestRejectedDuplicateDoesNotConsumeID(t *testing.T) {
 			log.lines[0].id,
 		)
 	}
+}
+
+// The log is told which rows are monitored before the first of them is probed, and again by
+// every reload that is applied: those the session built, and not the rejected ones.
+func TestLogIsToldTheMonitoredRows(t *testing.T) {
+	host := func(addr string) config.Line {
+		return config.Target{Name: "h", Addr: addr, Params: probe.Direct{}}
+	}
+	src := source(host("192.0.2.1"), host("192.0.2.2"))
+	log := &recordingLog{}
+	svc := NewService(Ports{
+		NewPinger:  fakePingers(&[]string{"192.0.2.9"}),
+		LoadConfig: src.load,
+		Host:       capable,
+		Log:        log,
+	})
+	s, _ := openSession(t, svc, false)
+
+	check := func(when string, want int) {
+		t.Helper()
+
+		ids := make([]string, 0, want)
+		for _, row := range monitoredRows(s.Table()) {
+			ids = append(ids, row.Target.ID)
+		}
+
+		if len(ids) != want || !slices.Equal(log.rows, ids) {
+			t.Fatalf("%s the log was told of %q, want the %d monitored rows %q",
+				when, log.rows, want, ids)
+		}
+	}
+
+	check("on opening", 2)
+
+	src.cfg.Lines = []config.Line{host("192.0.2.9"), host("192.0.2.2")}
+
+	applied(t, reload(s))
+	check("after a reload", 1)
 }
 
 // A line whose attributes describe no probe (here an unknown probe=) is rejected with the

@@ -94,6 +94,7 @@ func TestRejectedRowsShowTheirReasonInline(t *testing.T) {
 // droppingLog is a ResultLog whose store cannot keep up: it drops every line.
 type droppingLog struct{}
 
+func (droppingLog) SetRows([]string)                    {}
 func (droppingLog) Log(monitor.Reading, time.Time) bool { return false }
 func (droppingLog) Err() error                          { return nil }
 
@@ -127,6 +128,7 @@ func TestDroppedLogLinesAreShown(t *testing.T) {
 
 type failedLog struct{}
 
+func (failedLog) SetRows([]string)                    {}
 func (failedLog) Log(monitor.Reading, time.Time) bool { return true }
 func (failedLog) Err() error                          { return errors.New("disk full") }
 
@@ -162,6 +164,7 @@ func TestLogStorageFailureIsShownAndSurvivesReload(t *testing.T) {
 // recoveringLog fails its writes until healed, then writes again.
 type recoveringLog struct{ healed *atomic.Bool }
 
+func (recoveringLog) SetRows([]string)                    {}
 func (recoveringLog) Log(monitor.Reading, time.Time) bool { return true }
 
 func (l recoveringLog) Err() error {

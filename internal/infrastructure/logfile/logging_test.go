@@ -472,6 +472,8 @@ func TestWriterReportsStorageErrorWhileRunning(t *testing.T) {
 	writer := NewLogWriter(filepath.Join(parent, "logs"))
 
 	target := monitor.NewTarget("row", "web", "192.0.2.1")
+	writer.SetRows([]string{target.ID()})
+
 	if !writer.Log(target.Consume(probe.SuccessResult(1)), testTime) {
 		t.Fatal("queue unexpectedly full")
 	}

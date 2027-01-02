@@ -85,7 +85,7 @@ func newSession(
 		parent: parent, stop: stop, ports: ports, async: async,
 		work: sessionWork{done: make(chan struct{})},
 	}
-	s.gen = newGeneration(parent, &s.work, 0, rows, lines)
+	s.adopt(newGeneration(parent, &s.work, 0, rows, lines))
 
 	return s
 }
@@ -278,13 +278,29 @@ func (s *Session) applyReload(done reloadDone) Transition {
 
 	carry(rows, s.gen.rows)
 	s.gen.cancel()
-	s.gen = newGeneration(s.parent, &s.work, s.gen.id+1, rows, done.reread.lines)
+	s.adopt(newGeneration(s.parent, &s.work, s.gen.id+1, rows, done.reread.lines))
 
 	out.Reload = ReloadApplied{Loaded: done.reread.loaded}
 	out.Tasks = []Task{s.Start()}
 	out.Inflight = s.tableInflight()
 
 	return out
+}
+
+// adopt makes gen the live generation and tells the log whose lines to expect from now on.
+func (s *Session) adopt(gen *generation) {
+	s.gen = gen
+
+	if s.ports.log == nil {
+		return
+	}
+
+	ids := make([]string, len(gen.rows))
+	for i, row := range gen.rows {
+		ids[i] = row.target.ID()
+	}
+
+	s.ports.log.SetRows(ids)
 }
 
 // recordResult folds a result of the live generation into its row. The row's probe of
