@@ -47,7 +47,7 @@ type Model struct {
 
 	opts        Options
 	hostInfo    string
-	fileColumns map[string]bool // the columns directives of the config being monitored, as written.
+	fileColumns map[string]bool // the columns set by the config being monitored (see showReload).
 	configWarns []string        // warnings about the config being monitored (e.g. rp_filter).
 	reloadWarns []string        // why the latest reload could not read the config; empty once one is applied.
 	logDropped  int             // result lines the log has dropped, as the session last reported.
@@ -82,11 +82,11 @@ func New(session *monitoring.Session, loaded monitoring.Loaded, opts Options) Mo
 	m := Model{
 		session:     session,
 		inbox:       &inbox{},
-		viewPrefs:   resolveDisplay(opts.Display, loaded.Display, opts.BlockGlyphsOK),
+		viewPrefs:   resolveDisplay(loaded.Display, opts.Display, opts.BlockGlyphsOK),
 		async:       session.Async(),
 		opts:        opts,
 		hostInfo:    formatHostInfo(opts.Hostname, opts.HostAddress),
-		fileColumns: knownColumns(loaded.Display.Columns),
+		fileColumns: displayOf(loaded.Display).columns,
 		configWarns: diagnosticLines(loaded.Warnings),
 	}
 
@@ -338,9 +338,9 @@ func (m Model) showReload(outcome monitoring.ReloadOutcome) Model {
 		m.configWarns, m.reloadWarns = diagnosticLines(r.Warnings), nil
 		m = m.refreshRows()
 
-		if columns := knownColumns(r.Display.Columns); !maps.Equal(m.fileColumns, columns) {
+		if columns := displayOf(r.Display).columns; !maps.Equal(m.fileColumns, columns) {
 			m.fileColumns = columns
-			m.visible = buildVisible(columns)
+			m.visible = visibility(columns)
 		}
 	case monitoring.ReloadFailed:
 		m.reloadWarns = []string{reloadFailedLine(r.Reason)}

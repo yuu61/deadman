@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/yuu61/deadman/internal/application/config"
 )
 
 func TestFormat(t *testing.T) {
@@ -308,15 +311,19 @@ func assertSameConfig(t *testing.T, before, after string) {
 		t.Fatal(err)
 	}
 
-	// NaN is not equal to itself; both parses may record it for the frontend to reject.
-	if math.IsNaN(original.Display.Scale) && math.IsNaN(formatted.Display.Scale) {
-		original.Display.Scale = 0
-		formatted.Display.Scale = 0
-	}
-
-	if !reflect.DeepEqual(original, formatted) {
+	if !reflect.DeepEqual(original.Lines, formatted.Lines) ||
+		!slices.EqualFunc(original.Display, formatted.Display, sameSetting) {
 		t.Errorf("formatting changed config: before=%+v after=%+v", original, formatted)
 	}
+}
+
+// sameSetting reports whether two settings read the same. A scale of NaN, which the parser
+// records for the frontend to reject, is not equal to itself.
+func sameSetting(a, b config.Setting) bool {
+	x, xScale := a.(config.Scale)
+	y, yScale := b.(config.Scale)
+
+	return a == b || xScale && yScale && math.IsNaN(float64(x)) && math.IsNaN(float64(y))
 }
 
 // replaced counts the U+FFFD written in s, not the bytes that merely decode to it.

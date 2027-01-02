@@ -93,10 +93,22 @@ func (o testOptions) given() []config.Setting {
 
 // sourceOf is a config listing lines with o's display directives.
 func sourceOf(lines []config.Line, o testOptions) *testSource {
-	return &testSource{cfg: config.Config{
-		Lines:   lines,
-		Display: config.Display{Columns: o.Columns, Precision: o.Precision},
-	}}
+	display := columnSettings(o.Columns)
+	if o.Precision != "" {
+		display = append(display, config.Precision(o.Precision))
+	}
+
+	return &testSource{cfg: config.Config{Lines: lines, Display: display}}
+}
+
+// columnSettings is the settings of a "columns" directive that shows or hides each of columns.
+func columnSettings(columns map[string]bool) []config.Setting {
+	settings := make([]config.Setting, 0, len(columns))
+	for key, visible := range columns {
+		settings = append(settings, config.Column{Key: key, Visible: visible})
+	}
+
+	return settings
 }
 
 // noWait is the tests' monitoring clock: every wait between probes and rounds is over at

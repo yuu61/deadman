@@ -47,10 +47,10 @@ func parseBool(s string) (bool, error) {
 	}
 }
 
-// Parse reads a deadman config from r and returns the parsed targets plus the display
-// directives.
+// Parse reads a deadman config from r and returns the parsed targets plus the settings
+// of the display directives.
 func Parse(r io.Reader) (config.Config, error) {
-	cfg := config.Config{Display: config.Display{Columns: map[string]bool{}}}
+	var cfg config.Config
 
 	err := scanLines(r, func(_ int, raw string) {
 		line, terminated := readLine(raw)
@@ -63,7 +63,7 @@ func Parse(r io.Reader) (config.Config, error) {
 		case columnBreakLine:
 			cfg.Lines = append(cfg.Lines, config.ColumnBreak{Label: l.label})
 		case directiveLine:
-			applyReadings(&cfg.Display, l.readings)
+			cfg.Display = append(cfg.Display, settingsOf(l.readings)...)
 		case separatorLine:
 			cfg.Lines = append(cfg.Lines, config.Separator{Label: l.label})
 		case targetLine:

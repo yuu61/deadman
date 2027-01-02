@@ -5,9 +5,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/yuu61/deadman/internal/application/config"
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
@@ -25,7 +27,8 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Display.Scale != 5 || len(cfg.Lines) != 1 || target(t, cfg, 0).Name != "h" ||
+	if !slices.Equal(cfg.Display, []config.Setting{config.Scale(5)}) ||
+		len(cfg.Lines) != 1 || target(t, cfg, 0).Name != "h" ||
 		params[probe.SSH](t, target(t, cfg, 0).Params).Host != "jump" {
 		t.Errorf("Load = %+v, want scale 5 and the relay target h", cfg)
 	}

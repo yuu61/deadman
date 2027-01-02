@@ -800,7 +800,7 @@ func TestReloadPreservesScaleAndPrecision(t *testing.T) {
 	m := openModel(t, testService(stubHost{}, src), testOptions{Scale: 10})
 
 	// The edited file hides MIN and carries no scale/precision directive.
-	src.cfg.Display.Columns = map[string]bool{"MIN": false}
+	src.cfg.Display = []config.Setting{config.Column{Key: "MIN"}}
 
 	// Live: step the scale to 5, cycle precision to ms.1, and switch to log mode.
 	m, _ = drive(t, m,
@@ -869,7 +869,7 @@ func TestReloadKeepsToggledColumnsUnlessTheFileChangesThem(t *testing.T) {
 		{"same directive after a failure", via, nil, []tea.Msg{reloadMsg{}}, []string{"VIA", "MIN"}},
 		{"directive removed", nil, nil, []tea.Msg{reloadMsg{}}, []string{"ADDRESS", "VIA", "MIN"}},
 	} {
-		src.cfg.Display.Columns, src.err = step.columns, step.err
+		src.cfg.Display, src.err = columnSettings(step.columns), step.err
 
 		if got := shown(step.msgs...); !slices.Equal(got, step.want) {
 			t.Fatalf("%s: columns = %v, want %v", step.name, got, step.want)

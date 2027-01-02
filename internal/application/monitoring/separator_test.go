@@ -60,7 +60,7 @@ func TestSeparatorBlank(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := configOf(tc.lines...)
-			cfg.Display.SeparatorBlank = tc.enabled
+			cfg.Display = []config.Setting{config.SeparatorBlank(tc.enabled)}
 			src := &fakeSource{cfg: cfg}
 			svc := NewService(
 				Ports{NewPinger: fakePingers(nil), LoadConfig: src.load, Host: capable},
@@ -102,7 +102,10 @@ func TestReloadSeparatorBlankPreservesHistory(t *testing.T) {
 	before := monitoredRows(session.Table())
 
 	for _, enabled := range []bool{true, false} {
-		src.cfg.Display.SeparatorBlank = enabled
+		// The last one written is in effect.
+		src.cfg.Display = []config.Setting{
+			config.SeparatorBlank(!enabled), config.SeparatorBlank(enabled),
+		}
 
 		out := reload(session)
 		applied(t, out)

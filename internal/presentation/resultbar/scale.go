@@ -14,9 +14,7 @@ const (
 )
 
 // ValidScale reports whether v is a usable RTT-bar scale: within [MinScale, MaxScale],
-// which also excludes NaN, ±Inf, zero and negatives. It is the single predicate for the
-// CLI -s flag, the "scale" directive and the TUI's startup normalization, so the
-// accept/reject boundary cannot drift between them.
+// which also excludes NaN, ±Inf, zero and negatives.
 func ValidScale(v float64) bool {
 	return v >= MinScale && v <= MaxScale
 }
@@ -24,13 +22,3 @@ func ValidScale(v float64) bool {
 // DefaultScale is the RTT-bar scale used when neither the CLI -s flag nor a "scale"
 // directive supplies a valid value.
 const DefaultScale = 1.0
-
-// ScaleOrDefault returns v when it is a usable scale and DefaultScale otherwise, so the
-// "invalid → default" normalization lives in one place.
-func ScaleOrDefault(v float64) float64 {
-	if ValidScale(v) {
-		return v
-	}
-
-	return DefaultScale
-}

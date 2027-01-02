@@ -107,7 +107,7 @@ func TestReloadPreservesGlyph(t *testing.T) {
 		config.Target{Name: "h", Addr: "1.2.3.4", Params: probe.Direct{}},
 	}
 	src := sourceOf(specs, testOptions{})
-	src.cfg.Display.Glyph = "block"
+	src.cfg.Display = []config.Setting{config.Glyph("block")}
 
 	m := openModel(t, testService(stubHost{}, src), testOptions{Scale: 10, Glyph: "ascii"})
 
