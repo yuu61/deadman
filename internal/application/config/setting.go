@@ -22,6 +22,9 @@ type Precision string
 // Glyph is a written result-bar glyph set name.
 type Glyph string
 
+// CompactHeader is a written choice between the header in one line and in full.
+type CompactHeader bool
+
 // SeparatorBlank controls the automatic blank before non-leading separator rows.
 type SeparatorBlank bool
 
@@ -35,6 +38,7 @@ func (Scale) kind() Setting          { return Scale(0) }
 func (Split) kind() Setting          { return Split(0) }
 func (Precision) kind() Setting      { return Precision("") }
 func (Glyph) kind() Setting          { return Glyph("") }
+func (CompactHeader) kind() Setting  { return CompactHeader(false) }
 func (SeparatorBlank) kind() Setting { return SeparatorBlank(false) }
 func (c Column) kind() Setting       { return Column{Key: c.Key} }
 

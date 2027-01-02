@@ -17,6 +17,7 @@ var directives = map[string]directive{
 	"precision":       {value: readPrecision},
 	"split":           {value: readSplit},
 	"glyph":           {value: readGlyph},
+	"compact_header":  {value: readCompactHeader},
 	"separator_blank": {value: readSeparatorBlank},
 }
 
@@ -90,6 +91,15 @@ func readSplit(word string) (config.Setting, error) {
 func readPrecision(word string) (config.Setting, error) { return config.Precision(word), nil }
 
 func readGlyph(word string) (config.Setting, error) { return config.Glyph(word), nil }
+
+func readCompactHeader(word string) (config.Setting, error) {
+	wanted, err := parseBool(word)
+	if err != nil {
+		return nil, fmt.Errorf("compact_header expects on|off: %w", err)
+	}
+
+	return config.CompactHeader(wanted), nil
+}
 
 func readSeparatorBlank(word string) (config.Setting, error) {
 	wanted, err := parseBool(word)

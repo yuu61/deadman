@@ -24,8 +24,12 @@ func TestEffective(t *testing.T) {
 		},
 		{
 			"one of every kind",
-			[]Setting{Scale(1), Split(1), Precision("ms"), Glyph("auto"), SeparatorBlank(true)},
-			[]Setting{Scale(1), Split(1), Precision("ms"), Glyph("auto"), SeparatorBlank(true)},
+			[]Setting{
+				Scale(1), Split(1), Precision("ms"), Glyph("auto"), CompactHeader(true), SeparatorBlank(true),
+			},
+			[]Setting{
+				Scale(1), Split(1), Precision("ms"), Glyph("auto"), CompactHeader(true), SeparatorBlank(true),
+			},
 		},
 	} {
 		if got := Effective(c.settings); !slices.Equal(got, c.want) {

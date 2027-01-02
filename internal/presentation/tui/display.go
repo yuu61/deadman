@@ -67,24 +67,18 @@ func accept(setting config.Setting) (change, error) {
 	case config.Scale:
 		return acceptScale(float64(value))
 	case config.Split:
-		if value <= 0 {
-			return nil, fmt.Errorf("split must be a positive integer, got %d", value)
-		}
-
-		return func(d *display) { d.cols = int(value) }, nil
+		return acceptSplit(int(value))
 	case config.Precision:
 		return acceptPrecision(string(value))
 	case config.Glyph:
 		return acceptGlyph(string(value))
+	case config.CompactHeader:
+		return func(d *display) { d.compact = bool(value) }, nil
 	case config.SeparatorBlank:
 		// Both values are valid; monitoring builds the blank rows.
 		return func(*display) {}, nil
 	case config.Column:
-		if _, ok := visibility(nil)[value.Key]; !ok {
-			return nil, fmt.Errorf("unknown or non-configurable column %q", value.Key)
-		}
-
-		return func(d *display) { d.columns[value.Key] = value.Visible }, nil
+		return acceptColumn(value)
 	default:
 		panic("unhandled display setting")
 	}
@@ -101,6 +95,22 @@ func acceptScale(scale float64) (change, error) {
 	}
 
 	return func(d *display) { d.scale = scale }, nil
+}
+
+func acceptSplit(cols int) (change, error) {
+	if cols <= 0 {
+		return nil, fmt.Errorf("split must be a positive integer, got %d", cols)
+	}
+
+	return func(d *display) { d.cols = cols }, nil
+}
+
+func acceptColumn(column config.Column) (change, error) {
+	if _, ok := visibility(nil)[column.Key]; !ok {
+		return nil, fmt.Errorf("unknown or non-configurable column %q", column.Key)
+	}
+
+	return func(d *display) { d.columns[column.Key] = column.Visible }, nil
 }
 
 func acceptPrecision(label string) (change, error) {
