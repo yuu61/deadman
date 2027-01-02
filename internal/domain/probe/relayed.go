@@ -251,7 +251,7 @@ func relayFamily(dest Destination, explicit Family, src Source) (Family, error) 
 // RouterOS asks a RouterOS REST API to ping the target (MethodRouterOS).
 type RouterOS struct {
 	// Host is relay='s host: a host name, or an IP address. The adapter puts it in a URL
-	// as written.
+	// as written, except for an IPv6 zone: that one only chooses how this host connects.
 	Host string
 	// Port is relay='s :PORT, or omitted for the scheme's default (443, or 80 for http).
 	Port     Port
