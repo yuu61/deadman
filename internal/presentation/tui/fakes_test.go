@@ -16,15 +16,15 @@ import (
 )
 
 // stubHost reports host capabilities for the tui tests: everything available unless a
-// test turns direct ICMP off, so the startup warnings stay deterministic whatever the
-// runner's CAP_NET_RAW, ping_group_range, platform or rp_filter.
-type stubHost struct{ noDirectICMP bool }
+// test turns it off, so the startup warnings stay deterministic whatever the runner's
+// CAP_NET_RAW, ping_group_range, platform or rp_filter.
+type stubHost struct{ noDirectICMP, noRawICMP, strictRPFilter bool }
 
 func (stubHost) Platform() probe.OS { return probe.OSLinux }
 
 func (h stubHost) DirectICMPAvailable() bool { return !h.noDirectICMP }
-func (stubHost) RawICMPAvailable() bool      { return true }
-func (stubHost) RPFilterStrict() bool        { return false }
+func (h stubHost) RawICMPAvailable() bool    { return !h.noRawICMP }
+func (h stubHost) RPFilterStrict() bool      { return h.strictRPFilter }
 
 // testSource stands in for the config file: a test may change cfg between reads, like
 // editing the file, and a non-nil err makes the reads fail, like a missing file.
@@ -184,11 +184,17 @@ var scripts sync.Map
 // scripted pinger that never touches the network, the config is read from src, host
 // reports capabilities, and the waits between probes and rounds are over at once.
 func testService(host stubHost, src *testSource) *monitoring.Service {
+	return loggedService(host, src, nil)
+}
+
+// loggedService is testService with the results written to log, or to none when it is nil.
+func loggedService(host stubHost, src *testSource, log monitoring.ResultLog) *monitoring.Service {
 	r := newReplies()
 	svc := monitoring.NewService(monitoring.Ports{
 		NewPinger:  r.pinger,
 		LoadConfig: src.load,
 		Host:       host,
+		Log:        log,
 		Wait:       noWait,
 	})
 	scripts.Store(svc, r)

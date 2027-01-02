@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"math"
 	"slices"
 
 	"charm.land/lipgloss/v2"
@@ -255,8 +256,8 @@ func (m Model) scrollMetrics() viewport {
 }
 
 // fixedHeaderLines is the number of screen rows View renders above the scrollable
-// window: the centered title, the host-info line, the keys line, one row per
-// startup warning, a blank separator, and the column header. Bubble Tea's renderer
+// window: the centered title, the host-info line, the keys line, the lines of the
+// warnings, a blank separator, and the column header. Bubble Tea's renderer
 // truncates over-wide lines to the terminal width rather than wrapping them (see
 // standard_renderer flush), so each is exactly one row and this logical count is
 // exact.
@@ -268,23 +269,44 @@ func (m Model) fixedHeaderLines() int {
 // the keys, the blank separator and the column header.
 const nonWarnLines = 5
 
-// headerWarnings is the warnings as the header shows them. They may take at most half of
-// the rows the other header lines leave, so no number of them can push the targets off
-// the screen; past that, the last line shown says how many more there are. A single line
-// has no last one to spare, so it carries the first warning and the number together.
+// warningRows is the most rows the warnings may take: half of those the other header lines
+// leave, so no number of them can push the targets off the screen. A height not known yet
+// sets no limit.
+func (m Model) warningRows() int {
+	if m.height <= 0 {
+		return math.MaxInt
+	}
+
+	return max((m.height-nonWarnLines)/2, 1)
+}
+
+// headerWarnings is the lines of the header's warnings, wrapped to the terminal's width and
+// at most warningRows of them. Every warning gets its first line before any gets a second, so
+// a long one never hides the ones after it; the rows left over go to the first warnings. When
+// even the first lines do not fit, the last row says how many more warnings there are. A
+// single row has no last one to spare, so it carries the first warning and the number together.
 func (m Model) headerWarnings() []string {
-	limit := max((m.height-nonWarnLines)/2, 1)
-	if m.height <= 0 || len(m.warnings) <= limit {
-		return m.warnings
+	warnings, rows := m.warnings, m.warningRows()
+
+	switch {
+	case len(warnings) <= rows:
+	case rows == 1:
+		warnings = []string{firstWarningLine(warnings)}
+	default:
+		shown := rows - 1
+		warnings = append(slices.Clone(warnings[:shown]), overflowLine(len(warnings)-shown))
 	}
 
-	if limit == 1 {
-		return []string{firstWarningLine(m.warnings)}
+	lines := make([]string, 0, len(warnings))
+	spare := rows - len(warnings)
+
+	for _, warning := range warnings {
+		wrapped := warningLines(warning, m.width, 1+spare)
+		spare -= len(wrapped) - 1
+		lines = append(lines, wrapped...)
 	}
 
-	shown := slices.Clone(m.warnings[:limit-1])
-
-	return append(shown, overflowLine(len(m.warnings)-len(shown)))
+	return lines
 }
 
 // clampScroll re-pins scrollTop into the current valid range, used after a resize

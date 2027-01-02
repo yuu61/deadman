@@ -1083,7 +1083,7 @@ func indexOfLine(out, sub string) int {
 
 // fixedHeaderLines must equal the number of lines View actually renders before the
 // first data row; otherwise the row window would overlap or gap the header. This
-// ties the bare "5" constant to the real render (no warnings -> 5, +1 per warning).
+// ties the bare "5" constant to the real render (no warnings -> 5, +1 per warning line).
 func TestFixedHeaderLinesMatchesRender(t *testing.T) {
 	// No warnings: title, host info, keys, blank, header = 5 lines before row 0.
 	clean := newModel(t, manySpecs(3), testOptions{Scale: 10})
@@ -1097,22 +1097,25 @@ func TestFixedHeaderLinesMatchesRender(t *testing.T) {
 		t.Errorf("no warnings: fixedHeaderLines() = %d, want 5", got)
 	}
 
-	// A startup warning adds exactly one fixed line above the rows.
+	// A startup warning adds the lines it takes at the terminal's width above the rows.
 	refused := config.Malformed{Name: "core", Addr: "sw", Problem: "unexpected word"}
 	warned := newModel(t, append(manySpecs(3), refused), testOptions{Scale: 10})
 
-	warned, out = drive(t, warned, tea.WindowSizeMsg{Width: 120, Height: 40})
-	if got, want := indexOfLine(out, "h000"), warned.fixedHeaderLines(); got != want {
-		t.Errorf(
-			"with a warning: first data row at %d, fixedHeaderLines() = %d\n---\n%s",
-			got,
-			want,
-			out,
-		)
-	}
+	for width, lines := range map[int]int{160: 6, 80: 7} {
+		warned, out = drive(t, warned, tea.WindowSizeMsg{Width: width, Height: 40})
+		if got, want := indexOfLine(out, "h000"), warned.fixedHeaderLines(); got != want {
+			t.Errorf(
+				"with a warning, %d columns: first data row at %d, fixedHeaderLines() = %d\n---\n%s",
+				width,
+				got,
+				want,
+				out,
+			)
+		}
 
-	if got := warned.fixedHeaderLines(); got != 6 {
-		t.Errorf("one warning: fixedHeaderLines() = %d, want 6", got)
+		if got := warned.fixedHeaderLines(); got != lines {
+			t.Errorf("one warning, %d columns: fixedHeaderLines() = %d, want %d", width, got, lines)
+		}
 	}
 }
 

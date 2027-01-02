@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/yuu61/deadman/internal/application/monitoring"
 	"github.com/yuu61/deadman/internal/domain/probe"
 )
 
-// diagnosticLines words the application's diagnostics as header lines. Remedies get their
-// own line so they remain visible when the terminal clips long lines.
+// diagnosticLines words the application's diagnostics as header warnings. A remedy is a
+// warning of its own, so a header too crowded to wrap them all still shows its start.
 func diagnosticLines(diagnostics []monitoring.Diagnostic) []string {
 	lines := make([]string, 0, len(diagnostics))
 	for _, d := range diagnostics {
@@ -40,10 +42,74 @@ func overflowLine(n int) string {
 }
 
 // firstWarningLine words the only line of a header that has room for no other. The number
-// leads, since a warning can be wider than the terminal, which clips its end, and is short,
-// so that a narrow one still shows what the warning is about.
+// leads, since a warning can be wider than the line, which cuts its end, and is short, so
+// that a narrow terminal still shows what the warning is about.
 func firstWarningLine(warnings []string) string {
 	return fmt.Sprintf("1/%d: %s", len(warnings), warnings[0])
+}
+
+const (
+	warningMark   = "! "  // leads the first line of a warning.
+	warningIndent = "  "  // leads the lines it continues on.
+	cutMark       = "..." // ends a warning that has more to say than its lines hold.
+)
+
+// warningLines is a warning as at most rows header lines of a terminal width cells wide.
+func warningLines(warning string, width, rows int) []string {
+	width -= len(warningMark)
+
+	lines := wrapWords(warning, width)
+	if len(lines) > rows {
+		rest := strings.Join(lines[rows-1:], " ")
+		lines = append(lines[:rows-1], ansi.Truncate(rest, width, cutMark))
+	}
+
+	for i := range lines {
+		if i == 0 {
+			lines[i] = warningMark + lines[i]
+		} else {
+			lines[i] = warningIndent + lines[i]
+		}
+	}
+
+	return lines
+}
+
+// wrapWords breaks text at its spaces into lines of at most width cells. Only a word wider
+// than a whole line is broken itself. ansi.Wrap always breaks at a hyphen too, which would
+// split the names of targets and the commands of remedies.
+func wrapWords(text string, width int) []string {
+	var (
+		lines []string
+		line  string
+		used  int // the cells line takes.
+	)
+
+	for word := range strings.FieldsSeq(text) {
+		cells := ansi.StringWidth(word)
+
+		if line != "" {
+			if used+1+cells <= width {
+				line += " " + word
+				used += 1 + cells
+
+				continue
+			}
+
+			lines = append(lines, line)
+		}
+
+		if cells > width {
+			parts := strings.Split(ansi.Hardwrap(word, width, true), "\n")
+			lines = append(lines, parts[:len(parts)-1]...)
+			word = parts[len(parts)-1]
+			cells = ansi.StringWidth(word)
+		}
+
+		line, used = word, cells
+	}
+
+	return append(lines, line)
 }
 
 // logDroppedLine words the result lines the log has dropped.
@@ -117,7 +183,7 @@ func nexthopICMPLines(platform probe.OS) []string {
 	}
 
 	return []string{
-		"native ICMP unavailable: raw sockets cannot be opened, so next-hop probes show ?",
+		"native ICMP unavailable: raw sockets cannot be opened; next-hop probes show ?",
 		"fix: `sudo setcap cap_net_raw+ep <deadman>`, or run deadman as root " +
 			"(a next-hop needs CAP_NET_RAW; ping_group_range does not help it)",
 	}
